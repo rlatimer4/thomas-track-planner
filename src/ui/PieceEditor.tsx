@@ -8,6 +8,13 @@ const A = TRACK_STANDARD.curveAngle;
 /** Starting points for common kinds of piece. Everything stays editable afterwards. */
 export const TEMPLATES: { id: string; label: string; category: PieceCategory; paths?: PathDef[]; extra?: Partial<PieceSpec> }[] = [
   { id: 'straight', label: 'Straight', category: 'straight', paths: [{ from: 'a', to: 'b', length: 1 }] },
+  {
+    id: 'destination',
+    label: 'Destination with building',
+    category: 'station',
+    paths: [{ from: 'a', to: 'b', length: 1 }],
+    extra: { body: { along: 0, side: 0.15, length: 1, width: 0.5, zMin: 0, zMax: 2 }, approximate: true },
+  },
   { id: 'half', label: 'Half straight', category: 'straight', paths: [{ from: 'a', to: 'b', length: 0.5 }] },
   { id: 'curve', label: `Curve (${A}°)`, category: 'curve', paths: [{ from: 'a', to: 'b', turn: A }] },
   { id: 'curve45', label: 'Curve (45°)', category: 'curve', paths: [{ from: 'a', to: 'b', turn: 45 }] },
@@ -295,6 +302,7 @@ export function PieceEditor({ initial, editing, onDone }: { initial?: PieceSpec;
       ...s,
       category: t.category,
       paths: t.paths ? structuredClone(t.paths) : undefined,
+      body: undefined,
       supportLevel: undefined,
       pairedSupport: undefined,
       stackable: undefined,
@@ -432,6 +440,44 @@ export function PieceEditor({ initial, editing, onDone }: { initial?: PieceSpec;
                     + Separate path
                   </button>
                 </div>
+                <h4>Accessory footprint</h4>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={!!spec.body}
+                    onChange={(e) =>
+                      set({ body: e.target.checked ? { along: 0, side: 0.15, length: 1, width: 0.5, zMin: 0, zMax: 2 } : undefined })
+                    }
+                  />{' '}
+                  Include a solid body
+                </label>
+                {spec.body && (
+                  <>
+                    <p>
+                      Use straight lengths for dimensions and offsets, and whole levels for height. Positive side offsets go right when
+                      facing forward.
+                    </p>
+                    <div className="row wrap">
+                      {(['along', 'side', 'length', 'width', 'zMin', 'zMax'] as const).map((key) => (
+                        <NumberField
+                          key={key}
+                          label={key}
+                          step={key.startsWith('z') ? 1 : 0.05}
+                          value={spec.body![key]}
+                          onChange={(v) => set({ body: { ...spec.body!, [key]: v ?? 0 } })}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+                <label>
+                  Measurement source{' '}
+                  <input
+                    value={spec.measurementSource ?? ''}
+                    placeholder="Reference or measurement date"
+                    onChange={(e) => set({ measurementSource: e.target.value })}
+                  />
+                </label>
                 <h4>Features</h4>
                 <div className="row wrap">
                   <label className="check">

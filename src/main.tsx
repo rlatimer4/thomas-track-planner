@@ -8,3 +8,7 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StoreProvider>,
 );
+
+if (import.meta.env.PROD && !('__TAURI_INTERNALS__' in window) && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch((error) => console.warn('Offline setup failed', error));
+}

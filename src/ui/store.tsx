@@ -25,29 +25,35 @@ export interface Space {
 }
 
 export interface PersistedState {
-  version: 2;
+  version: 3;
+  assembly: Record<string, { signature: string; done: number }>;
   /** Floor/table space the layout should fit in, mm (null = not set). */
   space: Space | null;
   params: GeometryParams;
   customPieces: PieceSpec[];
   customKits: Kit[];
   inventory: Inventory;
+  collection: string;
+  otherCollections: { name: string; inventory: Inventory }[];
   layouts: Layout[];
   currentLayoutId?: string;
   units: Units;
 }
 
-const KEY = 'track-planner-state';
+export const KEY = 'track-planner-state';
 
 function initialState(storage: StorageAdapter): PersistedState {
   const saved = storage.load<Omit<PersistedState, 'version'> & { version: number }>(KEY);
-  if (saved && (saved.version === 1 || saved.version === 2)) {
+  if (saved && (saved.version === 1 || saved.version === 2 || saved.version === 3)) {
     // version 1 assumed one level of headroom; engines need two
     const params = { ...DEFAULT_PARAMS, ...saved.params };
     if (saved.version === 1) params.clearanceLevels = DEFAULT_PARAMS.clearanceLevels;
     return {
       ...saved,
-      version: 2,
+      version: 3,
+      collection: saved.collection ?? 'Home',
+      otherCollections: saved.otherCollections ?? [],
+      assembly: saved.assembly ?? {},
       space: saved.space ?? null,
       params,
       layouts: saved.layouts?.length ? saved.layouts : [newLayout('My first layout')],
@@ -57,7 +63,10 @@ function initialState(storage: StorageAdapter): PersistedState {
   }
   const first = newLayout('My first layout');
   return {
-    version: 2,
+    version: 3,
+    collection: 'Home',
+    otherCollections: [],
+    assembly: {},
     space: null,
     params: DEFAULT_PARAMS,
     customPieces: [],
@@ -84,9 +93,25 @@ const Ctx = createContext<Store | null>(null);
 export function StoreProvider({ children, storage = localStorageAdapter }: { children: ReactNode; storage?: StorageAdapter }) {
   const [state, setState] = useState<PersistedState>(() => initialState(storage));
 
+  const [storageWarning, warn] = useState('');
   useEffect(() => {
-    const t = setTimeout(() => storage.save(KEY, state), 250);
-    return () => clearTimeout(t);
+    const previous = storage.load<PersistedState>(KEY);
+    if (previous && previous.version > 3) {
+      warn('This device has a newer save format. Changes in this session will not be saved.');
+      return;
+    }
+    let backupFailed = false;
+    if (previous && JSON.stringify(previous) !== JSON.stringify(state)) {
+      backupFailed = storage.save(KEY + '-backup', previous) === false;
+    }
+    const failed = storage.save(KEY, state) === false;
+    warn(
+      failed
+        ? 'Device storage unavailable or full. Export your layouts before leaving.'
+        : backupFailed
+          ? 'Saved without a backup. Check device storage.'
+          : '',
+    );
   }, [state, storage]);
 
   const catalog = useMemo(() => {
@@ -112,7 +137,16 @@ export function StoreProvider({ children, storage = localStorageAdapter }: { chi
   );
 
   const value: Store = { ...state, catalog, kits, owned, currentLayout, update, saveLayout };
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {storageWarning && (
+        <div className="warn" role="alert">
+          {storageWarning}
+        </div>
+      )}
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export function useStore(): Store {

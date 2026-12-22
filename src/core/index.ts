@@ -13,3 +13,6 @@ export * from './sharing';
 export * from './standards';
 export * from './pieces';
 export * from './closure';
+export * from './assembly';
+export * from './running';
+export * from './preferences';

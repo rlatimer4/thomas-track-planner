@@ -1,3 +1,4 @@
+import { KEY } from './store';
 import { DEFAULT_PARAMS, type GeometryParams } from '../core';
 import { useStore, type Units } from './store';
 
@@ -49,6 +50,9 @@ function FieldRow({ f }: { f: Field }) {
       <span>
         {f.label}
         <small className="muted">{f.help}</small>
+        {FIELDS.includes(f) && (
+          <small>{params[f.key] === DEFAULT_PARAMS[f.key] ? 'Estimated default' : 'User calibration · unverified'}</small>
+        )}
       </span>
       <span>
         {f.unit === 'bool' ? (
@@ -133,7 +137,8 @@ export function SettingsView() {
         <h3>Track geometry calibration</h3>
         <p className="muted">
           The manufacturer does not publish track dimensions, so these defaults are estimates. Measure your own pieces and enter the numbers
-          here; every piece, layout check and auto design updates to match.
+          here. Every piece, layout check and auto design updates to match. The 60° curve is inferred from three curves per half-circle in
+          the GLK80 and HNP81 diagrams. Those diagrams establish the turn count but do not verify lengths or connector tolerances.
         </p>
         <div className="settings-grid">
           {FIELDS.map((f) => (
@@ -146,10 +151,26 @@ export function SettingsView() {
         <h3>Data</h3>
         <p className="muted">Your inventory and layouts are saved on this device automatically.</p>
         <button
+          onClick={() => {
+            const backup = localStorage.getItem(KEY + '-backup');
+            if (!backup) return alert('No previous save available.');
+            if (confirm('Restore the previous save?')) {
+              const current = localStorage.getItem(KEY);
+              localStorage.setItem(KEY, backup);
+              if (current) localStorage.setItem(KEY + '-backup', current);
+              location.reload();
+            }
+          }}
+        >
+          Restore previous save
+        </button>
+        <button
           className="danger"
           onClick={() => {
-            if (confirm('Erase all layouts, inventory and custom pieces?')) {
-              localStorage.clear();
+            if (confirm('Erase all layouts, inventory, kit photos, backups and custom pieces?')) {
+              localStorage.removeItem(KEY);
+              localStorage.removeItem(KEY + '-backup');
+              indexedDB.deleteDatabase('track-planner-kit-photos');
               location.reload();
             }
           }}

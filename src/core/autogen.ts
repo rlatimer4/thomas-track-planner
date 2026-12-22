@@ -1,3 +1,5 @@
+import { alignLocked, type Preset } from './preferences';
+import { traceRun } from './running';
 /**
  * Automatic layout generation.
  *
@@ -46,6 +48,16 @@ import { findClosure } from './closure';
 export type LayoutStyle = 'any' | 'loop' | 'figure8';
 
 export interface AutoGenOptions {
+  preset?: Preset;
+  locked?: PlacedPiece[];
+  required?: string[];
+  favorites?: string[];
+  minRun?: number;
+  maxReach?: number;
+  requireCapacity?: boolean;
+  bridgeTarget?: number;
+  preferTunnel?: boolean;
+  simple?: boolean;
   owned: Counts;
   /** Available floor/table space in mm; omit for unlimited. */
   maxWidth?: number;
@@ -75,6 +87,8 @@ export interface AutoGenOptions {
   /** Number of layouts to return. */
   results?: number;
   timeBudgetMs?: number;
+  /** Deterministic search cap for reproducible comparisons. */
+  maxAttempts?: number;
   seed?: number;
 }
 
@@ -178,6 +192,9 @@ export function piecePools(cat: Catalog): Pools {
   const C = ref('C');
   const sorted = (xs: PieceType[]) => xs.map((t) => t.code).sort((a, b) => prefIndex(a) - prefIndex(b));
   const tracks = cat.trackPieces();
+  // A one-route station or accessory can replace a plain slot if its ends match.
+  // Keep multi-lane stations in the dedicated station placement algorithm.
+  const inline = (t: PieceType) => t.paths?.length === 1 && t.paths[0].to && t.stockCode === t.code;
   // a climbing curve is usable in a loop when its plan shape is a standard curve (either hand)
   const climbTurn = (t: PieceType): number => {
     if (t.category !== 'ramp' || t.ports.length !== 2 || !C) return 0;
@@ -192,8 +209,8 @@ export function piecePools(cat: Catalog): Pools {
     return Math.sign(turn);
   };
   return {
-    straight: S ? sorted(tracks.filter((t) => t.category === 'straight' && sameGeometry(t, S))) : [],
-    curve: C ? sorted(tracks.filter((t) => t.category === 'curve' && sameGeometry(t, C))) : [],
+    straight: S ? sorted(tracks.filter((t) => inline(t) && sameGeometry(t, S))) : [],
+    curve: C ? sorted(tracks.filter((t) => inline(t) && sameGeometry(t, C))) : [],
     rampByTurn: {
       1: sorted(tracks.filter((t) => climbTurn(t) === 1)),
       [-1]: sorted(tracks.filter((t) => climbTurn(t) === -1)),
@@ -206,13 +223,19 @@ const poolCount = (owned: Counts, codes: string[]) => codes.reduce((a, c) => a +
 
 /** Take one piece from a pool, honouring a preference function. */
 function takeFrom(avail: Counts, codes: string[], prefer?: (code: string) => number): string | undefined {
-  const order = prefer ? [...codes].sort((a, b) => prefer(a) - prefer(b)) : codes;
-  for (const c of order)
-    if ((avail[c] ?? 0) > 0) {
-      avail[c]--;
-      return c;
+  let best: string | undefined;
+  let rank = Infinity;
+  for (const code of codes) {
+    if (!(avail[code] > 0)) continue;
+    const score = prefer?.(code) ?? 0;
+    if (score < rank) {
+      best = code;
+      rank = score;
+      if (!prefer) break;
     }
-  return undefined;
+  }
+  if (best) avail[best]--;
+  return best;
 }
 
 // ---------------------------------------------------------------- turn words
@@ -472,8 +495,10 @@ interface Built {
   order: string[];
 }
 
-function buildLoop(cat: Catalog, pools: Pools, plan: LoopPlan, owned: Counts): Built | undefined {
+function buildLoop(cat: Catalog, pools: Pools, plan: LoopPlan, owned: Counts, priority: Map<string, number>): Built | undefined {
   const avail = { ...owned };
+  // Prioritize one copy of each requested feature, then resume normal stock order.
+  const rank = (code: string, fallback: number) => (avail[code] === owned[code] ? (priority.get(code) ?? fallback) : fallback);
   const steps: ChainStep[] = [];
   // track the level so raised sections get support-friendly pieces
   let z = 0;
@@ -482,16 +507,16 @@ function buildLoop(cat: Catalog, pools: Pools, plan: LoopPlan, owned: Counts): B
     if (slot.kind === 'curve' && slot.climb !== 0) {
       // up through turn t: a ramp turning t going up, entered low. Down: one turning -t, entered high.
       const pool = pools.rampByTurn[slot.turn * slot.climb] ?? [];
-      code = takeFrom(avail, pool);
+      code = takeFrom(avail, pool, (c) => rank(c, prefIndex(c)));
       if (!code) return undefined;
       steps.push(slot.climb > 0 ? { code, inPort: 'a', outPort: 'b' } : { code, inPort: 'b', outPort: 'a' });
       z += slot.climb;
     } else if (slot.kind === 'curve') {
-      code = takeFrom(avail, pools.curve, (c) => (z > 0 && c === 'CU4' ? -1 : prefIndex(c)));
+      code = takeFrom(avail, pools.curve, (c) => rank(c, z > 0 && c === 'CU4' ? -1 : prefIndex(c)));
       if (!code) return undefined;
       steps.push({ code, inPort: slot.turn > 0 ? 'a' : 'b', outPort: slot.turn > 0 ? 'b' : 'a' });
     } else {
-      code = takeFrom(avail, pools.straight, (c) => (z > 0 && (c === 'TU4' || c === 'ES3') ? -1 : prefIndex(c)));
+      code = takeFrom(avail, pools.straight, (c) => rank(c, z > 0 && (c === 'TU4' || c === 'ES3') ? -1 : prefIndex(c)));
       if (!code) return undefined;
       steps.push({ code, inPort: 'a', outPort: 'b' });
     }
@@ -1186,9 +1211,9 @@ export const SCORE_WEIGHTS = {
  * separate route through a piece is its own junction, so the station's two lanes or a crossing's two tracks don't
  * join. A plain oval or figure-8 is 1; each passing loop, station double track or loop across the middle adds one.
  */
-export function countLoops(cat: Catalog, pieces: PlacedPiece[]): number {
+export function countLoops(cat: Catalog, pieces: PlacedPiece[], existing?: ReturnType<typeof computeConnectivity>): number {
   const track = pieces.filter((p) => cat.get(p.code).isTrack);
-  const conn = computeConnectivity(cat, track);
+  const conn = existing ?? computeConnectivity(cat, track);
   // node for each port: the piece plus the group of ports its routes join
   const nodeOf = new Map<string, string>();
   for (const p of track) {
@@ -1252,7 +1277,7 @@ function scoreCandidate(
   const b = layoutBounds(cat, pieces);
   const coverage = (trackLength(cat, pieces) * cat.params.trackWidth) / Math.max(1, b.width * b.height);
   breakdown['Compact'] = Math.round(Math.min(W.maxCompactness, W.compactness * coverage));
-  const loops = countLoops(cat, pieces);
+  const loops = countLoops(cat, pieces, v.conn);
   breakdown['Loops'] = (manyLoops ? W.perLoopMany : W.perLoop) * Math.min(Math.max(0, loops - 1), W.maxLoops);
   const rev = v.issues.filter((i) => i.rule === 'reverse-curve').length;
   breakdown['S-bends'] = -6 * rev;
@@ -1271,6 +1296,7 @@ function scoreCandidate(
     score,
     breakdown,
     issues: v.issues,
+    conn: v.conn,
     valid: errors === 0,
     crossings,
     used,
@@ -1278,6 +1304,7 @@ function scoreCandidate(
     loops,
     unsupported,
     joints: v.supports.joints,
+    usedSupports: v.supports.used,
   };
 }
 
@@ -1301,6 +1328,12 @@ export function generateLayouts(cat: Catalog, opts: AutoGenOptions): Candidate[]
   const rng = mulberry32(opts.seed ?? Date.now());
   const budgetMs = opts.timeBudgetMs ?? 2500;
   const t0 = Date.now();
+  const priority = new Map<string, number>();
+  for (const code of opts.favorites ?? []) priority.set(code, -2);
+  for (const code of opts.required ?? []) {
+    if (!cat.has(code) || !(owned[cat.get(code).stockCode] > 0)) return [];
+    priority.set(code, -3);
+  }
   const pools = piecePools(cat);
   const nCurves = poolCount(owned, pools.curve);
   const nStraight = poolCount(owned, pools.straight);
@@ -1344,8 +1377,11 @@ export function generateLayouts(cat: Catalog, opts: AutoGenOptions): Candidate[]
   // owned, every height is tried and the ones they can hold are kept
   const climbAll = !!opts.useAll && !!opts.improvisedSupports;
   const results = new Map<string, Candidate>();
+  // A slot sequence always consumes the same stock within this search. Reuse
+  // the bare loop check while still trying independent decorations each time.
+  const grades = new Map<string, number>();
   let attempts = 0;
-  while (Date.now() - t0 < budgetMs && attempts < 1_000_000) {
+  while (Date.now() - t0 < budgetMs && attempts < (opts.maxAttempts ?? 1_000_000)) {
     attempts++;
     // figure-8s give a bridge crossing, so offer them often when any shape is allowed
     // to use all the pieces, mostly try the longest loops (they use every curve)
@@ -1384,13 +1420,21 @@ export function generateLayouts(cat: Catalog, opts: AutoGenOptions): Candidate[]
       toBucket,
     );
     if (!plan) continue;
-    const built = buildLoop(cat, pools, plan, owned);
+    const key = plan.slots.map((s) => (s.kind === 'straight' ? 'S' : String((s.turn > 0 ? 2 : 5) + s.climb))).join('');
+    let onGrade = grades.get(key);
+    if (onGrade === -1) continue;
+    const built = buildLoop(cat, pools, plan, owned, priority);
     if (!built) continue;
-    // quick shape check, and (unless improvising) the bare loop must already fit the supports owned
     const strict = opts.improvisedSupports ? undefined : owned;
-    const base = validateLayout(cat, built.pieces, { quick: true, owned: strict });
-    if (base.issues.some((i) => i.severity === 'error' || i.rule === 'open-end')) continue;
-    if (strict && Object.keys(base.supports.unsupported).length) continue;
+    if (onGrade === undefined) {
+      const base = validateLayout(cat, built.pieces, { quick: true, owned: strict });
+      const invalid =
+        base.issues.some((i) => i.severity === 'error' || i.rule === 'open-end') ||
+        (strict && Object.keys(base.supports.unsupported).length > 0);
+      onGrade = invalid ? -1 : base.issues.filter((i) => i.rule === 'switch-on-grade').length;
+      if (grades.size < 10000) grades.set(key, onGrade);
+      if (invalid) continue;
+    }
 
     // decorate
     const avail: Counts = { ...owned };
@@ -1401,12 +1445,12 @@ export function generateLayouts(cat: Catalog, opts: AutoGenOptions): Candidate[]
       avail,
       features: [],
       supportsOwned: strict,
-      onGrade: base.issues.filter((i) => i.rule === 'switch-on-grade').length,
+      onGrade,
     };
     // a climb to level 4 was made for the bucket: put it there first
     if (toBucket && !addBucketTop(cat, st, pools, rng)) continue;
     const always = !!opts.useAll;
-    if (opts.wantStation !== false && (always || opts.manyLoops || rng() < 0.8))
+    if (priority.has('LS') || (opts.wantStation !== false && (always || opts.manyLoops || rng() < 0.8)))
       addStation(cat, st, pools, rng, true) || addStation(cat, st, pools, rng, false);
     const many = !!opts.manyLoops;
     if (opts.method === 'branching') {
@@ -1432,7 +1476,7 @@ export function generateLayouts(cat: Catalog, opts: AutoGenOptions): Candidate[]
       }
     }
     // last, so it doesn't take a straight a station or siding needed
-    if (always || rng() < 0.5) addBucketTunnel(cat, st, pools, rng);
+    if (priority.has('BKT') || always || rng() < 0.5) addBucketTunnel(cat, st, pools, rng);
 
     // fit the space
     let pieces = normalizeOrigin(cat, st.pieces);
@@ -1451,12 +1495,47 @@ export function generateLayouts(cat: Catalog, opts: AutoGenOptions): Candidate[]
       b = layoutBounds(cat, pieces);
     }
 
+    if (opts.locked?.length) {
+      const aligned = alignLocked(pieces, opts.locked);
+      if (!aligned) continue;
+      pieces = aligned;
+      b = layoutBounds(cat, pieces);
+      if (b.width > W || b.height > D) continue;
+    }
+    if (opts.maxReach && Math.min(b.width, b.height) > opts.maxReach * 2) continue;
+    const counts = pieceCounts(pieces, cat);
+    const includes = (code: string) => !!counts[code] || pieces.some((p) => p.code === code);
+    if (opts.required?.some((code) => cat.get(code).isTrack && !includes(code))) continue;
     const s = scoreCandidate(cat, pieces, owned, st.features, opts.useAll, opts.manyLoops, opts.improvisedSupports);
-    if (!s.valid) continue;
+    if (!s.valid || opts.required?.some((code) => !cat.get(code).isTrack && !s.usedSupports[code])) continue;
     // only what your supports can hold, unless improvising
     if (s.unsupported > 0 && !opts.improvisedSupports) continue;
     const maxZ = trackMaxLevel(cat, pieces);
-    const counts = pieceCounts(pieces, cat);
+    if (opts.requireCapacity && s.issues.some((i) => i.rule === 'capacity')) continue;
+    const extra: Record<string, number> = {};
+    if (opts.favorites?.length) extra['Favorites'] = 15 * opts.favorites.filter((c) => includes(c) || s.usedSupports[c]).length;
+    if (opts.bridgeTarget !== undefined) extra['Bridge target'] = -20 * Math.abs(opts.bridgeTarget - s.crossings);
+    if (opts.preferTunnel) extra['Tunnel'] = st.features.some((f) => /tunnel/i.test(f)) ? 45 : 0;
+    if (opts.simple)
+      extra['Assembly effort'] =
+        -pieces.length - 8 * (s.joints.length + pieces.filter((p) => cat.get(p.code).category === 'switch').length);
+    if (opts.preset === 'Small Space') extra['Floor area'] = -Math.round((b.width * b.height) / 5000);
+    if (opts.preset === 'Mountain Adventure') extra['Mountain'] = 20 * (s.crossings + maxZ);
+    let distance = 0;
+    if (opts.minRun || opts.preset) {
+      // Compare the two default switch settings from the main line.
+      const start = s.conn.ports[0];
+      if (!start) continue;
+      const runs = [new Map<string, number>(), new Map(pieces.map((p) => [p.uid, 1]))].map((branches) =>
+        traceRun(cat, pieces, start, branches, s.conn),
+      );
+      distance = Math.max(...runs.map((r) => (r.end === 'loop' ? r.length : 0)));
+      if (opts.minRun && distance < opts.minRun) continue;
+      extra['Simulated return'] = runs.filter((r) => r.end === 'loop').length * 8;
+      if (opts.preset === 'Grand Tour') extra['Circuit length'] = Math.round(distance / 40);
+    }
+    Object.assign(s.breakdown, extra);
+    s.score += Object.values(extra).reduce((a, b) => a + b, 0);
     const sig = `${canonical(word)}|${Object.entries(counts)
       .sort()
       .map(([k, v]) => `${k}${v}`)
@@ -1468,6 +1547,7 @@ export function generateLayouts(cat: Catalog, opts: AutoGenOptions): Candidate[]
       pieces,
       score: s.score,
       features: [
+        ...(distance ? [`Test circuit ${(distance / 1000).toFixed(2)} m`] : []),
         `Uses ${s.used} of ${s.trackOwned} track pieces`,
         ...(s.loops > 1 ? [`${s.loops} loops`] : []),
         ...(s.unsupported > 0 ? [`${s.unsupported} raised joint${s.unsupported > 1 ? 's' : ''} on improvised supports`] : []),

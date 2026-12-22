@@ -51,3 +51,16 @@ export function shortages(used: Counts, owned: Counts): Counts {
   }
   return out;
 }
+
+/** Compare one additional copy of each kit against a track shopping list. */
+export function compareKits(used: Counts, owned: Counts, kits: Kit[]) {
+  const missing = shortages(used, owned);
+  const count = (counts: Counts) => Object.values(counts).reduce((sum, n) => sum + n, 0);
+  return kits
+    .map((kit) => {
+      const left = shortages(missing, kit.pieces);
+      return { kit, left, covered: count(missing) - count(left) };
+    })
+    .filter((x) => x.covered > 0)
+    .sort((a, b) => b.covered - a.covered);
+}
