@@ -4,7 +4,7 @@ import {
   attachPose,
   computeConnectivity,
   dirVec,
-  drawOrder,
+  groupIssues,
   layoutBounds,
   layoutToSvg,
   makeLayoutFile,
@@ -12,20 +12,25 @@ import {
   parseLayoutFile,
   newLayout,
   placeAt,
+  placeChain,
   portKey,
-  RULES,
   rotate,
+  startPose,
+  step,
   validateLayout,
   worldPorts,
   worldSamples,
   type Issue,
+  type IssueGroup,
   type Layout,
+  type PieceCategory,
   type PlacedPiece,
   type PieceType,
   type WorldPort,
 } from '../core';
 import { useStore, fmtLen } from './store';
-import { LayoutPreview, SupportMarks, TrackPiece, levelColor } from './TrackPieces';
+import { LayoutPreview, SupportMarks, TrackLayers } from './TrackPieces';
+import { Icon, Menu, Tool } from './icons';
 import { openTextFile, saveTextFile } from './platform';
 
 type Selection = { kind: 'port'; uid: string; port: string } | { kind: 'piece'; uid: string } | null;
@@ -37,7 +42,17 @@ interface View {
 
 const MAX_HISTORY = 200;
 
-export function Builder() {
+/** Palette sections, in the order people reach for them. */
+const SECTIONS: { title: string; categories: PieceCategory[] }[] = [
+  { title: 'Straights', categories: ['straight'] },
+  { title: 'Curves', categories: ['curve'] },
+  { title: 'Switches', categories: ['switch'] },
+  { title: 'Climbs', categories: ['ramp'] },
+  { title: 'Stations and crossings', categories: ['station', 'crossing', 'bridge'] },
+  { title: 'Buffer stops', categories: ['buffer'] },
+];
+
+export function Builder({ onAutoDesign }: { onAutoDesign: () => void }) {
   const { catalog: cat, owned, currentLayout, saveLayout, update, layouts, units, space, customPieces } = useStore();
   // pieces whose definition is gone (e.g. a deleted custom piece) are left out rather than breaking the view
   const [pieces, setPiecesRaw] = useState<PlacedPiece[]>(() => currentLayout.pieces.filter((p) => cat.has(p.code)));
@@ -62,12 +77,11 @@ export function Builder() {
   const [focusIssue, setFocusIssue] = useState<Issue | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
-  // keep the stored layout in sync (debounced)
-  useEffect(() => {
-    const t = setTimeout(() => saveLayout({ ...currentLayout, pieces }), 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces]);
+  // Commit finished edits before navigation. Drag previews stay local until release.
+  const commitPieces = (next: PlacedPiece[]) => {
+    setPiecesRaw(next);
+    saveLayout({ ...currentLayout, pieces: next });
+  };
 
   // event handlers are re-created every render, so `pieces` here is always current
   const setPieces = (next: PlacedPiece[] | ((p: PlacedPiece[]) => PlacedPiece[])) => {
@@ -75,13 +89,13 @@ export function Builder() {
     if (value === pieces) return;
     setPast((h) => [...h.slice(-MAX_HISTORY), pieces]);
     setFuture([]);
-    setPiecesRaw(value);
+    commitPieces(value);
   };
 
   const undo = () => {
     if (!past.length) return;
     setFuture((f) => [pieces, ...f]);
-    setPiecesRaw(past[past.length - 1]);
+    commitPieces(past[past.length - 1]);
     setPast((h) => h.slice(0, -1));
     setSel(null);
     setGroup([]);
@@ -90,7 +104,7 @@ export function Builder() {
   const redo = () => {
     if (!future.length) return;
     setPast((h) => [...h, pieces]);
-    setPiecesRaw(future[0]);
+    commitPieces(future[0]);
     setFuture((f) => f.slice(1));
     setSel(null);
     setGroup([]);
@@ -387,7 +401,7 @@ export function Builder() {
     pointers.current.delete(e.pointerId);
     const g = gesture.current;
     if (g?.kind === 'drag' && g.moved) {
-      setPiecesRaw(g.uids.size === 1 ? pieces.map((p) => (g.uids.has(p.uid) ? snap(p) : p)) : snapGroup(pieces, g.uids));
+      commitPieces(g.uids.size === 1 ? pieces.map((p) => (g.uids.has(p.uid) ? snap(p) : p)) : snapGroup(pieces, g.uids));
       setPast((h) => [...h.slice(-MAX_HISTORY), g.before]);
       setFuture([]);
     } else if (g?.kind === 'pan' && Math.hypot(e.clientX - g.startX, e.clientY - g.startY) < 4) {
@@ -433,6 +447,7 @@ export function Builder() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if (e.key === ' ' && (e.target as HTMLElement).closest('button, a, summary')) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -474,7 +489,9 @@ export function Builder() {
     update((s) => {
       const rest = s.layouts.filter((l) => l.id !== currentLayout.id);
       const keep = rest.length ? rest : [newLayout('My layout')];
-      return { ...s, layouts: keep, currentLayoutId: keep[0].id };
+      const assembly = { ...s.assembly };
+      delete assembly[currentLayout.id];
+      return { ...s, assembly, layouts: keep, currentLayoutId: keep[0].id };
     });
   };
   const rename = (name: string) => saveLayout({ ...currentLayout, name, pieces });
@@ -486,7 +503,13 @@ export function Builder() {
       'Track layout',
       'json',
     );
-  const exportSvg = () => saveTextFile(`${currentLayout.name.replace(/[^\w-]+/g, '_')}.svg`, layoutToSvg(cat, pieces), 'SVG image', 'svg');
+  const exportSvg = () =>
+    saveTextFile(
+      `${currentLayout.name.replace(/[^\w-]+/g, '_')}.svg`,
+      layoutToSvg(cat, pieces, { labels, supports: showSupports ? validation.supports.joints : undefined }),
+      'SVG image',
+      'svg',
+    );
   const importJson = async () => {
     const text = await openTextFile('Track layout', 'json');
     if (!text) return;
@@ -521,7 +544,14 @@ export function Builder() {
     .trackPieces()
     .filter((t) => !onlyOwned || (owned[t.stockCode] ?? 0) > 0)
     .sort((a, b) => a.category.localeCompare(b.category) || a.code.localeCompare(b.code));
-  const sortedPieces = useMemo(() => drawOrder(cat, pieces), [cat, pieces]);
+  // open-end markers and their arrows, which support notes keep clear of
+  const portBoxes = useMemo(() => {
+    const r = 16 / Math.max(view.s, 0.3);
+    return openPorts.map((p) => {
+      const d = dirVec(p.dir);
+      return { x: p.x + d.x * r * 0.7, y: p.y + d.y * r * 0.7, w: r * (2.2 + 1.4 * Math.abs(d.x)), h: r * (2.2 + 1.4 * Math.abs(d.y)) };
+    });
+  }, [openPorts, view.s]);
   const errors = validation.issues.filter((i) => i.severity === 'error').length;
   const warnings = validation.issues.filter((i) => i.severity === 'warning').length;
   const bounds = layoutBounds(cat, pieces);
@@ -529,74 +559,98 @@ export function Builder() {
 
   return (
     <div className="builder">
-      <div className="toolbar" role="toolbar">
-        <select value={currentLayout.id} onChange={(e) => switchLayout(e.target.value)} aria-label="Layout">
-          {layouts.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name}
-            </option>
-          ))}
-        </select>
+      <div className="toolbar" role="toolbar" aria-label="Layout tools">
         <input className="name" value={currentLayout.name} onChange={(e) => rename(e.target.value)} aria-label="Layout name" />
-        <button onClick={createLayout} title="New layout">
-          New
-        </button>
-        <button onClick={duplicateLayout} title="Duplicate layout">
-          Copy
-        </button>
-        <button onClick={deleteLayout} title="Delete layout">
-          Delete
-        </button>
+        <Menu icon="chevron" label="Layouts" title="Open another layout, or make a new one">
+          <div className="menu-title">Open</div>
+          <div className="menu-scroll">
+            {layouts.map((l) => (
+              <button key={l.id} className={l.id === currentLayout.id ? 'current' : ''} onClick={() => switchLayout(l.id)}>
+                {l.id === currentLayout.id ? <Icon name="check" size={16} /> : <span className="gap" />}
+                <span>{l.name || 'Untitled'}</span>
+              </button>
+            ))}
+          </div>
+          <hr />
+          <button onClick={createLayout}>
+            <Icon name="plus" size={16} /> New layout
+          </button>
+          <button onClick={duplicateLayout}>
+            <Icon name="copy" size={16} /> Copy this layout
+          </button>
+          <button className="danger" onClick={deleteLayout}>
+            <Icon name="trash" size={16} /> Delete this layout
+          </button>
+        </Menu>
         <span className="sep" />
-        <button onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)">
-          Undo
-        </button>
-        <button onClick={redo} disabled={!future.length} title="Redo (Ctrl+Shift+Z)">
-          Redo
-        </button>
-        <button onClick={turnLast} disabled={!lastPlaced} title="Turn the last piece: left/right, or another switch leg (F)">
-          Turn
-        </button>
-        <button onClick={() => rotateSelected(45)} disabled={!selectedUids.length} title="Rotate selected 45° (R)">
-          Rotate
-        </button>
-        <button onClick={() => raiseSelected(1)} disabled={!selectedUids.length} title="Raise selected one level">
-          Up
-        </button>
-        <button onClick={() => raiseSelected(-1)} disabled={!selectedUids.length} title="Lower selected one level">
-          Down
-        </button>
-        <button onClick={removeSelected} disabled={!selectedUids.length && !lastPlaced} title="Delete selected (Del)">
-          Remove
-        </button>
-        <button onClick={clearAll} title="Remove all pieces">
-          Clear
-        </button>
-        <button
-          className={boxMode ? 'active' : ''}
-          aria-pressed={boxMode}
+        <Tool icon="undo" label="Undo" onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)" />
+        <Tool icon="redo" label="Redo" onClick={redo} disabled={!future.length} title="Redo (Ctrl+Shift+Z)" />
+        <span className="sep" />
+        <Tool
+          icon="turn"
+          label="Turn"
+          onClick={turnLast}
+          disabled={!lastPlaced}
+          title="Turn the last piece: left/right, or another switch leg (F)"
+        />
+        <Tool
+          icon="rotate"
+          label="Rotate"
+          onClick={() => rotateSelected(45)}
+          disabled={!selectedUids.length}
+          title="Rotate selected 45° (R)"
+        />
+        <Tool icon="up" label="Up" onClick={() => raiseSelected(1)} disabled={!selectedUids.length} title="Raise selected one level" />
+        <Tool icon="down" label="Down" onClick={() => raiseSelected(-1)} disabled={!selectedUids.length} title="Lower selected one level" />
+        <Tool
+          icon="trash"
+          label="Remove"
+          onClick={removeSelected}
+          disabled={!selectedUids.length && !lastPlaced}
+          title="Remove selected (Del)"
+        />
+        <Tool
+          icon="select"
+          label="Select"
+          pressed={boxMode}
           onClick={() => setBoxMode((b) => !b)}
           title="Box select: drag over pieces to select them (or Shift+drag at any time). Ctrl+drag adds to the selection; Ctrl+A selects all."
-        >
-          Select
-        </button>
-        <span className="sep" />
-        <button onClick={() => fit()} title="Zoom to fit">
-          Fit
-        </button>
-        <label className="check">
-          <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Codes
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={showFootprint} onChange={(e) => setShowFootprint(e.target.checked)} /> Footprint
-        </label>
-        <label className="check" title="Show which supports go under each raised joint">
-          <input type="checkbox" checked={showSupports} onChange={(e) => setShowSupports(e.target.checked)} /> Supports
-        </label>
-        <span className="sep" />
-        <button onClick={exportJson}>Export</button>
-        <button onClick={importJson}>Import</button>
-        <button onClick={exportSvg}>SVG</button>
+        />
+        {(selectedUids.length > 0 || !!currentLayout.lockedIds?.length) && (
+          <Tool
+            icon={currentLayout.lockedIds?.length ? 'unlock' : 'lock'}
+            label={currentLayout.lockedIds?.length ? 'Unlock section' : 'Lock for Auto design'}
+            onClick={() => saveLayout({ ...currentLayout, lockedIds: currentLayout.lockedIds?.length ? [] : selectedUids })}
+          />
+        )}
+        <span className="spacer" />
+        <Tool icon="fit" label="Fit" onClick={() => fit()} title="Zoom to fit" />
+        <Menu icon="eye" label="Show" title="Choose what is drawn on the layout" keepOpen>
+          <label className="check">
+            <input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Piece codes and levels
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={showSupports} onChange={(e) => setShowSupports(e.target.checked)} /> Supports
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={showFootprint} onChange={(e) => setShowFootprint(e.target.checked)} /> Footprint
+          </label>
+        </Menu>
+        <Menu icon="more" label="More" title="Save, open and clear">
+          <button onClick={exportJson}>
+            <Icon name="download" size={16} /> Export layout file
+          </button>
+          <button onClick={importJson}>
+            <Icon name="upload" size={16} /> Import layout file
+          </button>
+          <button onClick={exportSvg}>
+            <Icon name="picture" size={16} /> Save as picture (SVG)
+          </button>
+          <hr />
+          <button className="danger" onClick={clearAll}>
+            <Icon name="trash" size={16} /> Clear all pieces
+          </button>
+        </Menu>
       </div>
 
       <div className="builder-body">
@@ -619,23 +673,37 @@ export function Builder() {
                     : 'Tap a piece to start.'}
           </div>
           <div className="palette-list">
-            {palette.map((t) => {
-              const have = owned[t.stockCode] ?? 0;
-              const left = have - (used[t.stockCode] ?? 0);
+            {SECTIONS.map(({ title, categories }) => {
+              const items = palette.filter((t) => categories.includes(t.category));
               return (
-                <button
-                  key={t.code}
-                  className={`palette-item ${left <= 0 ? 'none-left' : ''}`}
-                  onClick={() => place(t.code)}
-                  title={t.description}
-                >
-                  <PieceIcon cat={cat} t={t} />
-                  <span className="pi-code">{t.code}</span>
-                  <span className="pi-name">{t.name}</span>
-                  <span className={`pi-count ${left < 0 ? 'neg' : ''}`}>{have ? `${left}/${have}` : '—'}</span>
-                </button>
+                items.length > 0 && (
+                  <section key={title} className="palette-section">
+                    <h3>{title}</h3>
+                    <div className="palette-grid">
+                      {items.map((t) => {
+                        const have = owned[t.stockCode] ?? 0;
+                        const left = have - (used[t.stockCode] ?? 0);
+                        return (
+                          <button
+                            key={t.code}
+                            className={`palette-item ${left <= 0 ? 'none-left' : ''}`}
+                            onClick={() => place(t.code)}
+                            title={`${t.name}. ${t.description}`}
+                          >
+                            <PieceIcon cat={cat} t={t} />
+                            <span className="pi-code">{t.code}</span>
+                            <span className={`pi-count ${left < 0 ? 'neg' : ''}`} title={have ? `${left} of ${have} left` : 'None owned'}>
+                              {have ? `${left}/${have}` : '—'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )
               );
             })}
+            {!palette.length && <p className="muted small">No pieces yet. Add your kits in My track, or untick “owned only”.</p>}
           </div>
         </aside>
 
@@ -651,25 +719,41 @@ export function Builder() {
             data-testid="canvas"
           >
             <defs>
-              <pattern id="grid" width={100} height={100} patternUnits="userSpaceOnUse">
-                <path d="M100 0H0V100" fill="none" stroke="var(--grid)" strokeWidth={1.5} />
+              {/* floorboards 10 cm wide, so the floor doubles as a ruler */}
+              <pattern id="floor" width={1100} height={400} patternUnits="userSpaceOnUse">
+                <rect width={1100} height={400} className="board a" />
+                <rect y={100} width={1100} height={100} className="board b" />
+                <rect y={300} width={1100} height={100} className="board c" />
+                <path
+                  className="grain"
+                  d="M40 34q160-14 340 2t420-6M620 66q180 12 400-4M90 152q240 16 520-2M700 128q160-10 330 6M20 246q220-16 430 4M560 268q230 14 480-6M140 338q260 14 470-4M760 366q140-8 280 4"
+                />
+                <path className="joint" d="M0 0H1100M0 100H1100M0 200H1100M0 300H1100M260 0V100M810 100V200M480 200V300M1010 300V400" />
               </pattern>
             </defs>
             <g transform={`translate(${view.tx} ${view.ty}) scale(${view.s})`}>
-              <rect x={-20000} y={-20000} width={40000} height={40000} fill="url(#grid)" />
+              <rect x={-20000} y={-20000} width={40000} height={40000} fill="url(#floor)" />
               {showFootprint && pieces.length > 0 && <Footprint bounds={bounds} space={space} scale={view.s} units={units} />}
-              {sortedPieces.map((p) => (
-                <TrackPiece
-                  key={p.uid}
+              <TrackLayers
+                cat={cat}
+                pieces={pieces}
+                joints={showSupports ? validation.supports.joints : undefined}
+                labels={labels}
+                selected={isSelected}
+                problem={(uid) => problemUids.has(uid)}
+                pointed={(uid) => focusUids.has(uid)}
+                onPointerDown={onPieceDown}
+              />
+              {showSupports && (
+                <SupportMarks
                   cat={cat}
-                  piece={p}
-                  labels={labels}
-                  selected={isSelected(p.uid)}
-                  problem={problemUids.has(p.uid) || focusUids.has(p.uid)}
-                  onPointerDown={onPieceDown}
+                  pieces={pieces}
+                  joints={validation.supports.joints}
+                  scale={view.s}
+                  tags={labels}
+                  avoid={portBoxes}
                 />
-              ))}
-              {showSupports && <SupportMarks joints={validation.supports.joints} scale={view.s} />}
+              )}
               {openPorts.map((p) => {
                 const isSel = selectedPort && p.uid === selectedPort.uid && p.port === selectedPort.port;
                 const d = dirVec(p.dir);
@@ -677,7 +761,7 @@ export function Builder() {
                 return (
                   <g
                     key={`${p.uid}:${p.port}`}
-                    className="port"
+                    className={`port ${isSel ? 'selected' : ''}`}
                     data-port={`${p.uid}:${p.port}`}
                     onPointerDown={(e) => {
                       e.stopPropagation();
@@ -687,15 +771,8 @@ export function Builder() {
                     }}
                   >
                     <circle cx={p.x} cy={p.y} r={r * 1.6} fill="transparent" />
-                    <circle cx={p.x} cy={p.y} r={r} fill={isSel ? '#f59e0b' : '#22c55e'} stroke="#fff" strokeWidth={3 / view.s} />
-                    <line
-                      x1={p.x}
-                      y1={p.y}
-                      x2={p.x + d.x * r * 1.8}
-                      y2={p.y + d.y * r * 1.8}
-                      stroke={isSel ? '#f59e0b' : '#22c55e'}
-                      strokeWidth={5 / Math.max(view.s, 0.3)}
-                    />
+                    <line x1={p.x} y1={p.y} x2={p.x + d.x * r * 1.8} y2={p.y + d.y * r * 1.8} strokeWidth={7 / Math.max(view.s, 0.3)} />
+                    <circle className="knob" cx={p.x} cy={p.y} r={r} strokeWidth={3 / view.s} />
                     {p.z !== 0 && (
                       <text x={p.x} y={p.y} className="port-z" fontSize={r * 1.1} textAnchor="middle" dominantBaseline="central">
                         {p.z}
@@ -730,6 +807,19 @@ export function Builder() {
               )}
             </g>
           </svg>
+          {!pieces.length && (
+            <div className="empty-layout">
+              <StarterPicture cat={cat} />
+              <h2>Lay your first piece of track</h2>
+              <p>Tap a piece in the list to put it on the floor. Each new piece joins the end you’ve selected, so keep tapping to build.</p>
+              <div className="row">
+                <button className="primary" onClick={() => place('C')}>
+                  Start with a curve
+                </button>
+                <button onClick={onAutoDesign}>Design one for me</button>
+              </div>
+            </div>
+          )}
           <div className="canvas-status">
             <span>{pieces.length} pieces</span>
             {pieces.length > 0 && (
@@ -751,20 +841,14 @@ export function Builder() {
                 {validation.running.loopCount} loop{validation.running.loopCount > 1 ? 's' : ''}
               </span>
             )}
-            <span className="legend">
-              {[0, 1, 2, 3].map((z) => (
-                <span key={z}>
-                  <i style={{ background: levelColor(z) }} /> L{z}
-                </span>
-              ))}
-            </span>
           </div>
           <div className="panel-toggle">
             <button className={panel === 'issues' ? 'on' : ''} onClick={() => setPanel(panel === 'issues' ? null : 'issues')}>
-              Checks{errors + warnings ? ` (${errors + warnings})` : ''}
+              <Icon name={errors ? 'error' : warnings ? 'warning' : 'check'} size={17} /> Checks
+              {errors + warnings > 0 && <b className={errors ? 'bad' : 'warn'}>{errors + warnings}</b>}
             </button>
             <button className={panel === 'parts' ? 'on' : ''} onClick={() => setPanel(panel === 'parts' ? null : 'parts')}>
-              Parts
+              <Icon name="parts" size={17} /> Parts
             </button>
           </div>
         </div>
@@ -772,7 +856,7 @@ export function Builder() {
         {panel && (
           <aside className="side-panel">
             {panel === 'issues' ? (
-              <IssueList issues={validation.issues} onFocus={setFocusIssue} focused={focusIssue} />
+              <IssueList issues={validation.issues} empty={!pieces.length} onFocus={setFocusIssue} focused={focusIssue} />
             ) : (
               <PartsList used={used} owned={owned} supports={validation.supports} />
             )}
@@ -822,25 +906,24 @@ function Footprint({
           </text>
         </>
       )}
-      <rect x={b.minX} y={b.minY} width={b.width} height={b.height} fill="none" stroke="#0ea5e9" strokeWidth={sw} />
+      <rect x={b.minX} y={b.minY} width={b.width} height={b.height} fill="none" className="measure" strokeWidth={sw} />
       {/* width along the top */}
-      <line x1={b.minX} y1={b.minY - gap} x2={b.maxX} y2={b.minY - gap} stroke="#0ea5e9" strokeWidth={sw} />
-      <line x1={b.minX} y1={b.minY - gap * 1.4} x2={b.minX} y2={b.minY - gap * 0.6} stroke="#0ea5e9" strokeWidth={sw} />
-      <line x1={b.maxX} y1={b.minY - gap * 1.4} x2={b.maxX} y2={b.minY - gap * 0.6} stroke="#0ea5e9" strokeWidth={sw} />
-      <text x={(b.minX + b.maxX) / 2} y={b.minY - gap - fs * 0.4} fontSize={fs} textAnchor="middle" fill="#0369a1" fontWeight={700}>
+      <line x1={b.minX} y1={b.minY - gap} x2={b.maxX} y2={b.minY - gap} className="measure" strokeWidth={sw} />
+      <line x1={b.minX} y1={b.minY - gap * 1.4} x2={b.minX} y2={b.minY - gap * 0.6} className="measure" strokeWidth={sw} />
+      <line x1={b.maxX} y1={b.minY - gap * 1.4} x2={b.maxX} y2={b.minY - gap * 0.6} className="measure" strokeWidth={sw} />
+      <text x={(b.minX + b.maxX) / 2} y={b.minY - gap - fs * 0.4} fontSize={fs} textAnchor="middle" className="measure-text">
         {fmtLen(b.width, units)}
       </text>
       {/* depth along the left */}
-      <line x1={b.minX - gap} y1={b.minY} x2={b.minX - gap} y2={b.maxY} stroke="#0ea5e9" strokeWidth={sw} />
-      <line x1={b.minX - gap * 1.4} y1={b.minY} x2={b.minX - gap * 0.6} y2={b.minY} stroke="#0ea5e9" strokeWidth={sw} />
-      <line x1={b.minX - gap * 1.4} y1={b.maxY} x2={b.minX - gap * 0.6} y2={b.maxY} stroke="#0ea5e9" strokeWidth={sw} />
+      <line x1={b.minX - gap} y1={b.minY} x2={b.minX - gap} y2={b.maxY} className="measure" strokeWidth={sw} />
+      <line x1={b.minX - gap * 1.4} y1={b.minY} x2={b.minX - gap * 0.6} y2={b.minY} className="measure" strokeWidth={sw} />
+      <line x1={b.minX - gap * 1.4} y1={b.maxY} x2={b.minX - gap * 0.6} y2={b.maxY} className="measure" strokeWidth={sw} />
       <text
         x={b.minX - gap - fs * 0.4}
         y={(b.minY + b.maxY) / 2}
         fontSize={fs}
         textAnchor="middle"
-        fill="#0369a1"
-        fontWeight={700}
+        className="measure-text"
         transform={`rotate(-90 ${b.minX - gap - fs * 0.4} ${(b.minY + b.maxY) / 2})`}
       >
         {fmtLen(b.height, units)}
@@ -850,48 +933,106 @@ function Footprint({
 }
 
 function PieceIcon({ cat, t }: { cat: ReturnType<typeof useStore>['catalog']; t: PieceType }) {
-  const piece: PlacedPiece = {
-    uid: `icon-${t.code}`,
-    code: t.code,
-    x: 0,
-    y: 0,
-    rot: t.category === 'straight' || t.category === 'ramp' || t.category === 'bridge' ? 0 : 0,
-    z: 0,
-  };
+  const piece = useMemo<PlacedPiece[]>(() => [{ uid: `icon-${t.code}`, code: t.code, x: 0, y: 0, rot: 0, z: 0 }], [t.code]);
   return (
-    <span className="pi-icon">
-      <LayoutPreview cat={cat} pieces={[piece]} size={40} />
+    <span className="pi-icon" aria-hidden>
+      <LayoutPreview cat={cat} pieces={piece} size={48} />
     </span>
   );
 }
 
-function IssueList({ issues, onFocus, focused }: { issues: Issue[]; onFocus: (i: Issue | null) => void; focused: Issue | null }) {
-  if (!issues.length)
-    return <p className="muted">No problems found. Every end is connected, nothing overlaps, and you have enough pieces.</p>;
-  const order = { error: 0, warning: 1, info: 2 } as const;
-  const sorted = [...issues].sort((a, b) => order[a.severity] - order[b.severity]);
+/** A small oval, to show where this is going. */
+function StarterPicture({ cat }: { cat: ReturnType<typeof useStore>['catalog'] }) {
+  const pieces = useMemo(() => {
+    if (!cat.has('C') || !cat.has('S1')) return [];
+    const half = [step('C'), step('C'), step('C'), step('S1')];
+    return placeChain(cat, startPose(), [...half, ...half]).pieces;
+  }, [cat]);
+  return pieces.length ? <LayoutPreview cat={cat} pieces={pieces} size={130} /> : null;
+}
+
+function IssueList({
+  issues,
+  empty,
+  onFocus,
+  focused,
+}: {
+  issues: Issue[];
+  empty: boolean;
+  onFocus: (i: Issue | null) => void;
+  focused: Issue | null;
+}) {
+  const groups = useMemo(() => groupIssues(issues), [issues]);
+  if (empty)
+    return (
+      <div className="issues">
+        <h3>Checks</h3>
+        <p className="muted">As you build, this lists anything that won’t fit, won’t run or needs a support.</p>
+      </div>
+    );
+  const problems = groups.filter((g) => g.severity !== 'info');
+  const notes = groups.filter((g) => g.severity === 'info');
+  const card = (g: IssueGroup) => <IssueCard key={g.severity + g.rule} group={g} onFocus={onFocus} focused={focused} />;
   return (
     <div className="issues">
       <h3>Checks</h3>
-      <ul>
-        {sorted.map((i, n) => (
-          <li
-            key={n}
-            className={`issue ${i.severity} ${focused === i ? 'focused' : ''}`}
-            onMouseEnter={() => onFocus(i)}
-            onMouseLeave={() => onFocus(null)}
-            onClick={() => onFocus(focused === i ? null : i)}
-          >
-            <span className="sev">{i.severity}</span>
-            <div>
-              <strong>{RULES[i.rule]?.title ?? i.rule}</strong>
-              <div>{i.message}</div>
-              <div className="why">{RULES[i.rule]?.why}</div>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {problems.length ? (
+        <ul>{problems.map(card)}</ul>
+      ) : (
+        <p className="all-good">
+          <Icon name="check" size={18} /> Nothing to fix. Every end is connected and you have the pieces.
+        </p>
+      )}
+      {notes.length > 0 && (
+        <>
+          <h4>Good to know</h4>
+          <ul>{notes.map(card)}</ul>
+        </>
+      )}
     </div>
+  );
+}
+
+/** One kind of finding. Pointing at it highlights all its pieces; each finding inside can be picked out too. */
+function IssueCard({ group: g, onFocus, focused }: { group: IssueGroup; onFocus: (i: Issue | null) => void; focused: Issue | null }) {
+  const [open, setOpen] = useState(false);
+  const whole = useMemo<Issue>(() => (g.items.length === 1 ? g.items[0] : { ...g.items[0], uids: g.uids, at: undefined }), [g]);
+  const messages = new Set(g.items.map((i) => i.message));
+  return (
+    <li className={`issue ${g.severity} ${focused && (focused === whole || g.items.includes(focused)) ? 'focused' : ''}`}>
+      <button
+        className="issue-head"
+        aria-expanded={open}
+        onMouseEnter={() => onFocus(whole)}
+        onMouseLeave={() => onFocus(null)}
+        onClick={() => {
+          setOpen(!open);
+          onFocus(open ? null : whole);
+        }}
+      >
+        <Icon name={g.severity} size={18} />
+        <span>
+          <strong>
+            <span className="sr-only">{g.severity}: </span>
+            {g.title}
+          </strong>
+          {messages.size === 1 && <span className="message">{g.items[0].message}</span>}
+        </span>
+        {g.items.length > 1 && <b className="count">×{g.items.length}</b>}
+      </button>
+      {messages.size > 1 && (
+        <ul className="findings">
+          {g.items.map((i, n) => (
+            <li key={n}>
+              <button onMouseEnter={() => onFocus(i)} onMouseLeave={() => onFocus(null)} onClick={() => onFocus(focused === i ? null : i)}>
+                {i.message}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && g.why && <p className="why">{g.why}</p>}
+    </li>
   );
 }
 

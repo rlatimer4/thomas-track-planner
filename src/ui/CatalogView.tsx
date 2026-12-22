@@ -155,7 +155,7 @@ export function CatalogView() {
             <div className="catalog-grid">
               {list.map((t) => (
                 <div key={t.code} className="card piece-card">
-                  <div className="piece-art">
+                  <div className="piece-art floor">
                     {t.isTrack ? (
                       <LayoutPreview cat={cat} pieces={[{ uid: t.code, code: t.code, x: 0, y: 0, rot: 0, z: 0 }]} size={90} showPorts />
                     ) : (
@@ -170,6 +170,7 @@ export function CatalogView() {
                     {t.custom && <span className="badge custom">custom</span>}
                   </div>
                   <div className="muted small">{t.description}</div>
+                  {t.measurementSource && <div className="small">Source — {t.measurementSource}</div>}
                   {t.isTrack && (
                     <ul className="path-summary small">
                       {describePaths(t).map((d) => (

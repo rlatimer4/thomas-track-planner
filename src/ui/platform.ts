@@ -6,7 +6,7 @@
 
 export interface StorageAdapter {
   load<T>(key: string): T | undefined;
-  save<T>(key: string, value: T): void;
+  save<T>(key: string, value: T): boolean | void;
 }
 
 export const localStorageAdapter: StorageAdapter = {
@@ -21,8 +21,9 @@ export const localStorageAdapter: StorageAdapter = {
   save<T>(key: string, value: T) {
     try {
       localStorage.setItem(key, JSON.stringify(value));
+      return true;
     } catch {
-      /* storage full or unavailable: the app keeps working in memory */
+      return false;
     }
   },
 };

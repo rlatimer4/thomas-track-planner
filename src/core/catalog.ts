@@ -78,6 +78,7 @@ export interface PathDef {
 }
 
 export interface PieceSpec {
+  measurementSource?: string;
   code: string;
   name: string;
   category: PieceCategory;
@@ -251,7 +252,16 @@ export function resolveSpec(spec: PieceSpec, p: GeometryParams, opts: { strict?:
   let bodyRect: PieceType['bodyRect'];
   if (spec.body) {
     const b = spec.body;
-    const inset = p.trackWidth * 0.3;
+    if (
+      ![b.width, b.length, b.side, b.along, b.zMin, b.zMax].every(Number.isFinite) ||
+      b.width <= 0 ||
+      b.length <= 0 ||
+      b.zMax <= b.zMin ||
+      !Number.isInteger(b.zMax) ||
+      !Number.isInteger(b.zMin)
+    )
+      throw new Error('Check the body dimensions and elevation levels.');
+    const inset = Math.min(p.trackWidth * 0.3, Math.min(b.length, b.width) * p.straight * 0.45);
     const rect = {
       x: b.along * p.straight + inset,
       y: b.side * p.straight + inset,
@@ -266,6 +276,7 @@ export function resolveSpec(spec: PieceSpec, p: GeometryParams, opts: { strict?:
     // evenly spaced, so both edges of the body are always sampled
     const nx = Math.max(1, Math.ceil(rect.w / step));
     const ny = Math.max(1, Math.ceil(rect.h / step));
+    if ((nx + 1) * (ny + 1) * (b.zMax - b.zMin) > 100000) throw new Error('Body is too large for overlap checking.');
     for (let z = b.zMin; z < b.zMax; z++)
       for (let i = 0; i <= nx; i++)
         for (let j = 0; j <= ny; j++) {

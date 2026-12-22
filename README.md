@@ -10,20 +10,33 @@ A desktop layout planner for **Thomas & Friends motorized (TrackMaster-style) pl
 It runs as a desktop app (Windows/macOS/Linux via [Tauri 2](https://tauri.app)) and in any browser. The UI is touch-friendly and
 the design logic has no platform dependencies, so the same code can later ship as an iOS/Android app (Tauri mobile).
 
+![The builder: toy track on a wooden floor, with supports, levels and checks](docs/images/builder.png)
+
 > Fan-made, unofficial tool. Not affiliated with Mattel, Fisher-Price or Gullane. Thomas & Friends and TrackMaster are trademarks of
 > their owners. No official artwork is used: pieces are drawn as simple diagrams.
 
 ## Using it
 
+See the [collection-to-layout guide and verification notes](docs/ROADMAP.md) and [measurement record](docs/PHYSICAL_VALIDATION.md).
+
 | Tab | What it does |
 | --- | --- |
 | **Build** | Tap a piece in the palette to add it. New pieces attach to the selected (orange) open end, and the next end is selected automatically, so you can keep tapping. **Turn** (or `F`) re-attaches the last piece the other way: a curve turns left instead of right, a ramp goes down instead of up, a switch is entered by a different leg. Tap a green end to build from it. Drag a piece to move it; it snaps when an end comes near another. To work on several pieces, Shift+drag a box around them (or turn on **Select** and drag), Shift+click to add or remove one, or `Ctrl+A` for all; then drag, rotate, raise or remove them together. `R` rotates, `Del` removes, `Ctrl+Z`/`Ctrl+Shift+Z` undo and redo. |
+| **Build Along** | Follow numbered steps, check supports, resume where you stopped, or print a plan. |
+| **3D** | Inspect the layout from above or at ground level, animate assembly and run trains. |
+| **Gallery** | Open saved layouts and starter plans, or download a copy for sharing. |
 | **Auto design** | Choose a shape (any, loops only, figure-8), the features you want (sidings, station, hills), whether to use all your pieces and, optionally, the space you have. It generates and ranks layouts. Hover the score to see how it was worked out. **Open in builder** to edit one. |
 | **My track** | Set how many of each kit you own, or adjust loose pieces with + / − (negative numbers record lost pieces). You can also define your own kits. |
 | **Catalog** | Every piece with its ends and paths. Add, edit, copy and share custom pieces and kits. See [Adding new track pieces](docs/ADDING_PIECES.md). |
 | **Settings** | Units (cm/in); your space; trains (engines running at once, longest train, engine width, headroom, how switches behave); track geometry calibration. |
 
-The **Checks** panel updates as you build. Hover or tap a check to highlight the pieces involved.
+**Reading the drawing.** Plain track is navy, switches are green and climbing pieces are orange, with arrows pointing uphill. The higher
+the track, the further its shadow falls, and raised pieces carry a coloured level number. Supports are drawn under the joints they hold,
+with a note saying which to use; a red **!** marks a joint you have no support for. Floorboards are 10 cm wide. **Show** in the toolbar
+turns codes, supports and the footprint on and off, and **More** holds export, import and clear.
+
+The **Checks** panel updates as you build. Hover or tap a check to highlight the pieces involved. Repeats are combined, and notes that
+aren't problems are listed separately under *Good to know*.
 
 | Check | What it looks for |
 | --- | --- |
@@ -177,10 +190,13 @@ engines can meet, supports for raised track, and only pieces you own, in the spa
 ## Development
 
 ```bash
-npm install
+npm ci
 npm run dev          # browser at http://localhost:1420
 npm test             # unit tests (core logic)
-npm run build        # production web build in dist/
+npm run build        # production web build and offline assets in dist/
+npm run benchmark    # fixed-inventory generation checks
+npx playwright install chromium
+npm run test:e2e     # production Chromium checks on desktop and phone
 ```
 
 Desktop app (needs Rust; on Linux also `libwebkit2gtk-4.1-dev`, see the [Tauri prerequisites](https://tauri.app/start/prerequisites/)):
@@ -208,7 +224,9 @@ src/core/     platform-independent logic (no DOM, no React) — reusable on mobi
   operations.ts running checks (turning, reachability, conflicts, siding lengths, stops)
   sharing.ts    parts files and layout files that carry their custom pieces
   autogen.ts    auto design
-  svg.ts        SVG export
+  art.ts        how track is drawn: piece shapes, shadows, supports, label placement
+  issues.ts     combines repeated checks
+  svg.ts        SVG export, using the same drawing as the screen
 src/ui/       React UI (builder canvas, inventory, catalog, auto design, settings)
   platform.ts   storage and file dialogs (browser or Tauri), the only platform-specific code
 src-tauri/    desktop shell (also the entry point for Tauri mobile)

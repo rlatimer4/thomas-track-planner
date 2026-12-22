@@ -54,18 +54,18 @@ const support = (
 /** Pieces of the current (2018+) track, described from the GLK80 and HNP81 sheets. */
 const CURRENT_PIECES: PieceSpec[] = [
   // ------------------------------------------------------------------ straights: length 1
-  straight('S1', 'Straight', 'Standard straight: the unit of length (S).', '#4b5563'),
-  straight('TU4', 'Straight (support tabs)', 'Straight with side tabs that clip onto supports.', '#374151'),
-  straight('ES3', 'Elevated straight', 'Straight designed to sit on supports in raised sections.', '#334155'),
-  straight('BT1', 'Wide-bed straight', 'Straight with a wide bed; used for play features.', '#84cc16', { approximate: true }),
-  straight('RRT', 'Flat-deck straight', 'Straight with a flat grey deck.', '#9ca3af', { approximate: true }),
+  straight('S1', 'Straight', 'Standard straight: the unit of length (S).', '#4a6b91'),
+  straight('TU4', 'Straight (support tabs)', 'Straight with side tabs that clip onto supports.', '#3e5b7e'),
+  straight('ES3', 'Elevated straight', 'Straight designed to sit on supports in raised sections.', '#3e5b7e'),
+  straight('BT1', 'Wide-bed straight', 'Straight with a wide bed; used for play features.', '#8fc93a', { approximate: true }),
+  straight('RRT', 'Flat-deck straight', 'Straight with a flat grey deck.', '#a9b5c0', { approximate: true }),
 
   // ------------------------------------------------------------------ curves: turn 60°
-  curved('C', 'Curve', `Standard curve: turns ${A}°, ${TRACK_STANDARD.curvesPerCircle} make a circle.`, '#4b5563'),
-  curved('CU4', 'Curve (support tabs)', 'Standard curve with tabs that clip onto supports.', '#374151'),
-  curved('CS2', 'Curve with stop', 'Standard curve with a built-in stop/go lever.', '#4b5563', { stop: true }),
-  curved('CHT', 'Curve (raised)', 'Standard curve used at the top of raised sections.', '#334155', { approximate: true }),
-  curved('DOCK', 'Brendam Docks curve', 'Standard curve with a stop lever, part of the GLK80 docks.', '#a16207', { stop: true }),
+  curved('C', 'Curve', `Standard curve: turns ${A}°, ${TRACK_STANDARD.curvesPerCircle} make a circle.`, '#4a6b91'),
+  curved('CU4', 'Curve (support tabs)', 'Standard curve with tabs that clip onto supports.', '#3e5b7e'),
+  curved('CS2', 'Curve with stop', 'Standard curve with a built-in stop/go lever.', '#4a6b91', { stop: true }),
+  curved('CHT', 'Curve (raised)', 'Standard curve used at the top of raised sections.', '#3e5b7e', { approximate: true }),
+  curved('DOCK', 'Brendam Docks curve', 'Standard curve with a stop lever, part of the GLK80 docks.', '#b98552', { stop: true }),
 
   // ------------------------------------------------------------------ switches: straight leg + one curve
   {
@@ -73,7 +73,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Switch, left',
     category: 'switch',
     description: `Points: straight through, or a branch turning ${A}° left.`,
-    color: '#59616b',
+    color: '#6cab30',
     paths: [through, { from: 'a', to: 'c', turn: -A }],
   },
   {
@@ -81,7 +81,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Switch, right',
     category: 'switch',
     description: `Points: straight through, or a branch turning ${A}° right.`,
-    color: '#59616b',
+    color: '#6cab30',
     paths: [through, { from: 'a', to: 'c', turn: A }],
   },
   {
@@ -89,7 +89,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Offset switch, left',
     category: 'switch',
     description: 'Points whose branch shifts one lane left and runs parallel. Pairs with PR around the loading station.',
-    color: '#59616b',
+    color: '#6cab30',
     approximate: true,
     paths: [through, { from: 'a', to: 'c', offset: -TRACK_STANDARD.offsetLanes }],
   },
@@ -98,7 +98,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Offset switch, right',
     category: 'switch',
     description: 'Points whose branch shifts one lane right and runs parallel. Pairs with PL around the loading station.',
-    color: '#59616b',
+    color: '#6cab30',
     approximate: true,
     paths: [through, { from: 'a', to: 'c', offset: TRACK_STANDARD.offsetLanes }],
   },
@@ -107,7 +107,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Junction base (switch)',
     category: 'switch',
     description: 'Blue junction base with a switch lever (HNP81). Modelled as a right-hand switch.',
-    color: '#2563eb',
+    color: '#2a7de1',
     approximate: true,
     paths: [through, { from: 'a', to: 'c', turn: A }],
   },
@@ -117,7 +117,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     category: 'switch',
     description:
       'The bucket lid used as track: a 3-way fork standing one level up on its own legs. One end splits left, straight and right.',
-    color: '#60a5fa',
+    color: '#39a0e6',
     selfSupporting: true,
     approximate: true,
     paths: [
@@ -134,7 +134,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Climbing curve, left',
     category: 'ramp',
     description: `Climbs one level while turning ${A}° left (turns right on the way down).`,
-    color: '#4b5563',
+    color: '#f08a24',
     paths: [{ from: 'a', to: 'b', turn: -A, rise: 1 }],
   },
   {
@@ -142,7 +142,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Climbing curve, right',
     category: 'ramp',
     description: `Climbs one level while turning ${A}° right (turns left on the way down).`,
-    color: '#334155',
+    color: '#f08a24',
     paths: [{ from: 'a', to: 'b', turn: A, rise: 1 }],
   },
   {
@@ -151,7 +151,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     category: 'ramp',
     description:
       'Like AR, but its rock base also holds up the joint at the top, so no support is needed there. Does not fit against the bucket lid.',
-    color: '#57534e',
+    color: '#d9772b',
     supportedPorts: ['b'],
     cannotJoin: ['XB'],
     paths: [{ from: 'a', to: 'b', turn: A, rise: 1 }],
@@ -163,7 +163,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Buffer stop',
     category: 'buffer',
     description: 'Ends a siding or spur so engines stop safely.',
-    color: '#dc2626',
+    color: '#e0392f',
     paths: [{ from: 'a', length: 0.2 }],
   },
   {
@@ -171,7 +171,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Buffer stop (wood)',
     category: 'buffer',
     description: 'Ends a siding or spur so engines stop safely.',
-    color: '#a8a29e',
+    color: '#b98552',
     paths: [{ from: 'a', length: 0.2 }],
   },
 
@@ -181,7 +181,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     name: 'Loading station (2 lanes)',
     category: 'station',
     description: 'Two parallel lanes one lane apart, with stop levers. Feed it with an offset switch (PR/PL) at each end.',
-    color: '#6b7280',
+    color: '#8b98a5',
     approximate: true,
     stop: true,
     paths: [through, { from: 'c', to: 'd', start: { lanes: 1 } }],
@@ -192,7 +192,7 @@ const CURRENT_PIECES: PieceSpec[] = [
     category: 'crossing',
     description:
       'The storage bucket turned over: on its bottom (level 4) two tracks cross corner to corner with 120° between them. A tunnel underneath, along the line bisecting that 120° angle, lets the bucket stand over your own ground track: it fits two tracks side by side. Track can’t pass through its sides.',
-    color: '#9ca3af',
+    color: '#a3aeb9',
     selfSupporting: true,
     approximate: true,
     // Each top track is one straight running between opposite corners, 120° from the other, so the footprint is
@@ -205,26 +205,26 @@ const CURRENT_PIECES: PieceSpec[] = [
   },
 
   // ------------------------------------------------------------------ supports (counted against raised joints, not placed)
-  support('RR1', 'Riser pier', 1, 'Rock-style pier that holds a joint one level up on its own. Does not stack.', '#9a3412'),
-  support('RS1', 'Support, short', 1, 'Level-1 support, used in pairs under a D1 deck. Stackable: two RS1 equal one RS2.', '#991b1b', {
+  support('RR1', 'Riser pier', 1, 'Rock-style pier that holds a joint one level up on its own. Does not stack.', '#a4684a'),
+  support('RS1', 'Support, short', 1, 'Level-1 support, used in pairs under a D1 deck. Stackable: two RS1 equal one RS2.', '#cf3f38', {
     pairedSupport: true,
     stackable: true,
   }),
-  support('RS2', 'Support, medium', 2, 'Level-2 support, used in pairs under a D1 deck. Stackable with other supports.', '#991b1b', {
+  support('RS2', 'Support, medium', 2, 'Level-2 support, used in pairs under a D1 deck. Stackable with other supports.', '#cf3f38', {
     pairedSupport: true,
     stackable: true,
   }),
-  support('RS3', 'Support, tall', 3, 'Level-3 support, used in pairs under a D1 deck. Stackable with other supports.', '#991b1b', {
+  support('RS3', 'Support, tall', 3, 'Level-3 support, used in pairs under a D1 deck. Stackable with other supports.', '#cf3f38', {
     pairedSupport: true,
     stackable: true,
   }),
-  support('D1', 'Support deck', 0, 'Grey deck that bridges a pair of supports under a joint.', '#9ca3af'),
+  support('D1', 'Support deck', 0, 'Grey deck that bridges a pair of supports under a joint.', '#a9b5c0'),
   support(
     'VB',
     'Vicarstown lift bridge',
     2,
     'Bridge that carries a straight two levels up, holding both of its ends, so track can pass underneath.',
-    '#b91c1c',
+    '#cf3f38',
     { jointsHeld: 2, approximate: true },
   ),
 ];
@@ -248,9 +248,11 @@ const A45 = 45;
 const RS = 0.8;
 /** CL radius relative to R, estimated: CL runs outside CS. */
 const RL = 1.2;
-const GREY = '#4b5563';
-const DARK = '#334155';
-const TAN = '#b8956a';
+const GREY = '#4a6b91';
+const DARK = '#3e5b7e';
+/** Climbing pieces are orange, so slopes stand out. */
+const CLIMB = '#f08a24';
+const TAN = '#c29b6c';
 
 const approx = { approximate: true } as const;
 
@@ -291,7 +293,7 @@ const arc = (
   ...extra,
 });
 
-const points = (code: string, name: string, turn: number, radius: number, description: string, color = '#59616b'): PieceSpec => ({
+const points = (code: string, name: string, turn: number, radius: number, description: string, color = '#6cab30'): PieceSpec => ({
   code,
   name,
   category: 'switch',
@@ -304,7 +306,7 @@ const points = (code: string, name: string, turn: number, radius: number, descri
   ...approx,
 });
 
-const wye = (code: string, name: string, turn: number, radius: number, description: string, color = '#59616b'): PieceSpec => ({
+const wye = (code: string, name: string, turn: number, radius: number, description: string, color = '#6cab30'): PieceSpec => ({
   code,
   name,
   category: 'switch',
@@ -317,7 +319,7 @@ const wye = (code: string, name: string, turn: number, radius: number, descripti
   ...approx,
 });
 
-const incline = (code: string, name: string, description: string, color = DARK): PieceSpec => ({
+const incline = (code: string, name: string, description: string, color = CLIMB): PieceSpec => ({
   code,
   name,
   category: 'ramp',
@@ -327,7 +329,7 @@ const incline = (code: string, name: string, description: string, color = DARK):
   ...approx,
 });
 
-const climb = (code: string, name: string, turn: number, radius: number, description: string, color = DARK): PieceSpec => ({
+const climb = (code: string, name: string, turn: number, radius: number, description: string, color = CLIMB): PieceSpec => ({
   code,
   name,
   category: 'ramp',
@@ -350,7 +352,7 @@ const crossing = (code: string, name: string, size: number, description: string,
   ...approx,
 });
 
-const deck = (code: string, name: string, description: string, color = '#9ca3af'): PieceSpec =>
+const deck = (code: string, name: string, description: string, color = '#a9b5c0'): PieceSpec =>
   support(code, name, 0, description, color, approx);
 
 function GEN2014_PIECES(): PieceSpec[] {
@@ -406,14 +408,14 @@ function GEN2014_PIECES(): PieceSpec[] {
     climb('EC5', 'Climbing curve', A45, 1, 'Curve that climbs one level while turning 45°; curved on purpose.'),
 
     // supports
-    support('RB1', 'Riser block', 1, 'Stand-alone riser that holds a joint one level up. Does not stack.', '#ca8a04', approx),
-    support('RB2', 'Riser block, tall', 2, 'Stand-alone riser that holds a joint two levels up. Does not stack.', '#ca8a04', approx),
+    support('RB1', 'Riser block', 1, 'Stand-alone riser that holds a joint one level up. Does not stack.', '#e0a82e', approx),
+    support('RB2', 'Riser block, tall', 2, 'Stand-alone riser that holds a joint two levels up. Does not stack.', '#e0a82e', approx),
     support(
       'RR2',
       'Rock pier, level 2',
       2,
       'Rock-style pier that holds a joint two levels up on its own. Does not stack.',
-      '#9a3412',
+      '#a4684a',
       approx,
     ),
     support(
@@ -421,10 +423,10 @@ function GEN2014_PIECES(): PieceSpec[] {
       'Rock pier, level 3',
       3,
       'Rock-style pier that holds a joint three levels up on its own. Does not stack.',
-      '#9a3412',
+      '#a4684a',
       approx,
     ),
-    support('RR6', 'Rock pier, level 6', 6, 'Tall rock-style pier for the top of a tower. Does not stack.', '#9a3412', approx),
+    support('RR6', 'Rock pier, level 6', 6, 'Tall rock-style pier for the top of a tower. Does not stack.', '#a4684a', approx),
     deck('RRC', 'Rock pier cap', 'Small rock wedge that tops a rock pier.', '#78716c'),
     deck('D2', 'Support deck', 'Deck that bridges a pair of supports under a joint.'),
     deck('D3', 'Support deck', 'Deck that bridges a pair of supports under a joint, used on spirals.'),
@@ -474,7 +476,7 @@ function GEN2009_PIECES(): PieceSpec[] {
       name: 'Drawbridge (2009)',
       category: 'bridge',
       description: `Raise-and-lower drawbridge with its two ramps and a stop/go lever, about two straights long. ${old}`,
-      color: '#57534e',
+      color: '#a4684a',
       stop: true,
       paths: [{ from: 'a', to: 'b', length: 2 }],
       ...approx,
@@ -484,14 +486,14 @@ function GEN2009_PIECES(): PieceSpec[] {
       name: 'Buffer stop (2009)',
       category: 'buffer',
       description: `Printed E2. ${old}`,
-      color: '#dc2626',
+      color: '#e0392f',
       paths: [{ from: 'a', length: 0.2 }],
       ...approx,
     },
-    support('R1-09', 'Short riser (2009)', 1, `Riser that holds a joint one level up. ${old}`, '#a16207', approx),
-    support('R2-09', 'Tall riser (2009)', 2, `Riser that holds a joint two levels up. ${old}`, '#a16207', approx),
-    support('R3-09', 'Riser, level 3 (2009)', 3, `Riser that holds a joint three levels up. ${old}`, '#a16207', approx),
-    support('R4-09', 'Riser, level 4 (2009)', 4, `Riser that holds a joint four levels up. ${old}`, '#a16207', approx),
+    support('R1-09', 'Short riser (2009)', 1, `Riser that holds a joint one level up. ${old}`, '#b98552', approx),
+    support('R2-09', 'Tall riser (2009)', 2, `Riser that holds a joint two levels up. ${old}`, '#b98552', approx),
+    support('R3-09', 'Riser, level 3 (2009)', 3, `Riser that holds a joint three levels up. ${old}`, '#b98552', approx),
+    support('R4-09', 'Riser, level 4 (2009)', 4, `Riser that holds a joint four levels up. ${old}`, '#b98552', approx),
   ];
 }
 
