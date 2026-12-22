@@ -58,6 +58,7 @@ export function BuildAlong() {
   const area = artBounds(catalog, pieces);
   const current = steps[done];
   const order = new Map(steps.map((s, i) => [s.piece.uid, i]));
+  const marks = current ? [...steps.filter((s) => s !== current), current] : steps;
   // supports appear on the drawing as their step is reached
   const placed = steps.slice(0, done + 1).flatMap((s) => s.supports);
   const remaining = pieceCounts(
@@ -84,7 +85,9 @@ export function BuildAlong() {
           dimmed={(uid) => order.get(uid)! > done}
         />
         <SupportMarks cat={catalog} pieces={pieces} joints={current?.supports ?? []} scale={600 / (width + 80)} />
-        {steps.map(({ piece }, i) => {
+        {/* the current step's number goes on last, so a later piece above it can't cover it */}
+        {marks.map(({ piece }) => {
+          const i = order.get(piece.uid)!;
           const path = worldSamples(catalog, piece)[0];
           const { x, y } = path[Math.floor(path.length / 2)];
           return (

@@ -239,6 +239,9 @@ summary {
 .glow.selected path {
   stroke: #ffd21f;
 }
+.glow.pointed path {
+  stroke: #2f9bff;
+}
 .glow.problem path {
   stroke: #ff3b30;
 }
@@ -890,11 +893,14 @@ tr.short td {
 }
 .card,
 .guide-controls {
-  background: var(--panel);
+  background-color: var(--panel);
   color: var(--text);
   border-radius: 18px;
   padding: 16px;
   box-shadow: var(--shadow);
+}
+.card.floor {
+  background-color: var(--floor);
 }
 .card h3,
 .guide-controls h3 {
@@ -1446,6 +1452,9 @@ button.big {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+}
+.editor-side > .link {
+  align-self: flex-start;
 }
 .editor-form h4 {
   margin: 8px 0 0;

@@ -10,13 +10,14 @@ A desktop layout planner for **Thomas & Friends motorized (TrackMaster-style) pl
 It runs as a desktop app (Windows/macOS/Linux via [Tauri 2](https://tauri.app)) and in any browser. The UI is touch-friendly and
 the design logic has no platform dependencies, so the same code can later ship as an iOS/Android app (Tauri mobile).
 
+![The builder: toy track on a wooden floor, with supports, levels and checks](docs/images/builder.png)
+
 > Fan-made, unofficial tool. Not affiliated with Mattel, Fisher-Price or Gullane. Thomas & Friends and TrackMaster are trademarks of
 > their owners. No official artwork is used: pieces are drawn as simple diagrams.
 
 ## Using it
 
 See the [collection-to-layout guide and verification notes](docs/ROADMAP.md) and [measurement record](docs/PHYSICAL_VALIDATION.md).
-
 
 | Tab | What it does |
 | --- | --- |
@@ -29,7 +30,13 @@ See the [collection-to-layout guide and verification notes](docs/ROADMAP.md) and
 | **Catalog** | Every piece with its ends and paths. Add, edit, copy and share custom pieces and kits. See [Adding new track pieces](docs/ADDING_PIECES.md). |
 | **Settings** | Units (cm/in); your space; trains (engines running at once, longest train, engine width, headroom, how switches behave); track geometry calibration. |
 
-The **Checks** panel updates as you build. Hover or tap a check to highlight the pieces involved.
+**Reading the drawing.** Plain track is navy, switches are green and climbing pieces are orange, with arrows pointing uphill. The higher
+the track, the further its shadow falls, and raised pieces carry a coloured level number. Supports are drawn under the joints they hold,
+with a note saying which to use; a red **!** marks a joint you have no support for. Floorboards are 10 cm wide. **Show** in the toolbar
+turns codes, supports and the footprint on and off, and **More** holds export, import and clear.
+
+The **Checks** panel updates as you build. Hover or tap a check to highlight the pieces involved. Repeats are combined, and notes that
+aren't problems are listed separately under *Good to know*.
 
 | Check | What it looks for |
 | --- | --- |
@@ -217,7 +224,9 @@ src/core/     platform-independent logic (no DOM, no React) — reusable on mobi
   operations.ts running checks (turning, reachability, conflicts, siding lengths, stops)
   sharing.ts    parts files and layout files that carry their custom pieces
   autogen.ts    auto design
-  svg.ts        SVG export
+  art.ts        how track is drawn: piece shapes, shadows, supports, label placement
+  issues.ts     combines repeated checks
+  svg.ts        SVG export, using the same drawing as the screen
 src/ui/       React UI (builder canvas, inventory, catalog, auto design, settings)
   platform.ts   storage and file dialogs (browser or Tauri), the only platform-specific code
 src-tauri/    desktop shell (also the entry point for Tauri mobile)

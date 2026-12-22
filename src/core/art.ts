@@ -310,7 +310,10 @@ function draw(t: PieceType, tw: number): PieceArt {
     );
   const wide =
     t.code === 'DOCK' ? 1.45 : t.stop || t.category === 'station' || t.category === 'switch' ? 1.08 : t.category === 'buffer' ? 0.75 : 0.5;
-  return { outline, outlineWidth: tw, reach: tw * (t.code === 'SWB' ? 1.5 : wide), base, track, top };
+  if (t.code === 'SWB') outline.push(block(frameAt(main, 0.5), 0, 20, 160, 86, 24));
+  // wide enough for the glow to show around platforms, docks and broad beds
+  const outlineWidth = t.category === 'station' ? tw * 1.9 + 6 : t.code === 'DOCK' || t.code === 'BT1' ? tw * 1.6 + 5 : tw;
+  return { outline, outlineWidth, reach: tw * (t.code === 'SWB' ? 1.5 : wide), base, track, top };
 }
 
 const cache = new WeakMap<Catalog, Map<string, PieceArt>>();

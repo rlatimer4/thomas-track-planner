@@ -14,6 +14,7 @@ import {
   worldPorts,
   worldSamples,
   type Catalog,
+  type LabelBox,
   type PlacedPiece,
   type Shape,
   type SupportJoint,
@@ -87,6 +88,7 @@ export function TrackLayers({
   labels,
   selected,
   problem,
+  pointed,
   dimmed,
   onPointerDown,
 }: {
@@ -97,6 +99,8 @@ export function TrackLayers({
   labels?: boolean;
   selected?: (uid: string) => boolean;
   problem?: (uid: string) => boolean;
+  /** Pieces the check being pointed at is about. */
+  pointed?: (uid: string) => boolean;
   dimmed?: (uid: string) => boolean;
   onPointerDown?: (e: React.PointerEvent, uid: string) => void;
 }) {
@@ -121,7 +125,7 @@ export function TrackLayers({
         {/* glows go under every piece of the layer, so neighbours don't hide them */}
         <g pointerEvents="none">
           {layer.pieces.map((p) => {
-            const kind = selected?.(p.uid) ? 'selected' : problem?.(p.uid) ? 'problem' : '';
+            const kind = pointed?.(p.uid) ? 'pointed' : selected?.(p.uid) ? 'selected' : problem?.(p.uid) ? 'problem' : '';
             const art = kind && pieceArt(cat, p.code);
             return (
               art && (
@@ -247,6 +251,7 @@ export function SupportMarks({
   scale,
   labels = true,
   tags = false,
+  avoid,
   improvised = false,
 }: {
   cat: Catalog;
@@ -257,6 +262,8 @@ export function SupportMarks({
   labels?: boolean;
   /** Piece codes are showing, so keep clear of them. */
   tags?: boolean;
+  /** Other things drawn on top that notes must not sit under, such as open-end markers. */
+  avoid?: LabelBox[];
   /** Joints without a support are to be propped up with something else: amber, not red. */
   improvised?: boolean;
 }) {
@@ -268,10 +275,10 @@ export function SupportMarks({
     return placeLabels(
       shown.map((j) => ({ x: j.x, y: j.y, w: supportText(j, improvised).length * font * 0.6 + 12 * k, h: font * 1.6 })),
       pieces.flatMap((p) => worldSamples(cat, p).flatMap((path) => path.filter((_, i) => i % 3 === 0))),
-      tags ? pieces.map((p) => pieceTag(cat, p)) : [],
+      [...(tags ? pieces.map((p) => pieceTag(cat, p)) : []), ...(avoid ?? [])],
       cat.params.trackWidth * 0.8 + 4 * k,
     );
-  }, [cat, pieces, shown, labels, tags, improvised, font, k]);
+  }, [cat, pieces, shown, labels, tags, avoid, improvised, font, k]);
   return (
     <g className="support-marks" pointerEvents="none">
       {shown.map((j, i) => {

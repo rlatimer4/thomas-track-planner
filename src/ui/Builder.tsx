@@ -544,6 +544,14 @@ export function Builder({ onAutoDesign }: { onAutoDesign: () => void }) {
     .trackPieces()
     .filter((t) => !onlyOwned || (owned[t.stockCode] ?? 0) > 0)
     .sort((a, b) => a.category.localeCompare(b.category) || a.code.localeCompare(b.code));
+  // open-end markers and their arrows, which support notes keep clear of
+  const portBoxes = useMemo(() => {
+    const r = 16 / Math.max(view.s, 0.3);
+    return openPorts.map((p) => {
+      const d = dirVec(p.dir);
+      return { x: p.x + d.x * r * 0.7, y: p.y + d.y * r * 0.7, w: r * (2.2 + 1.4 * Math.abs(d.x)), h: r * (2.2 + 1.4 * Math.abs(d.y)) };
+    });
+  }, [openPorts, view.s]);
   const errors = validation.issues.filter((i) => i.severity === 'error').length;
   const warnings = validation.issues.filter((i) => i.severity === 'warning').length;
   const bounds = layoutBounds(cat, pieces);
@@ -732,10 +740,20 @@ export function Builder({ onAutoDesign }: { onAutoDesign: () => void }) {
                 joints={showSupports ? validation.supports.joints : undefined}
                 labels={labels}
                 selected={isSelected}
-                problem={(uid) => problemUids.has(uid) || focusUids.has(uid)}
+                problem={(uid) => problemUids.has(uid)}
+                pointed={(uid) => focusUids.has(uid)}
                 onPointerDown={onPieceDown}
               />
-              {showSupports && <SupportMarks cat={cat} pieces={pieces} joints={validation.supports.joints} scale={view.s} tags={labels} />}
+              {showSupports && (
+                <SupportMarks
+                  cat={cat}
+                  pieces={pieces}
+                  joints={validation.supports.joints}
+                  scale={view.s}
+                  tags={labels}
+                  avoid={portBoxes}
+                />
+              )}
               {openPorts.map((p) => {
                 const isSel = selectedPort && p.uid === selectedPort.uid && p.port === selectedPort.port;
                 const d = dirVec(p.dir);
@@ -917,7 +935,7 @@ function Footprint({
 function PieceIcon({ cat, t }: { cat: ReturnType<typeof useStore>['catalog']; t: PieceType }) {
   const piece = useMemo<PlacedPiece[]>(() => [{ uid: `icon-${t.code}`, code: t.code, x: 0, y: 0, rot: 0, z: 0 }], [t.code]);
   return (
-    <span className="pi-icon">
+    <span className="pi-icon" aria-hidden>
       <LayoutPreview cat={cat} pieces={piece} size={48} />
     </span>
   );
