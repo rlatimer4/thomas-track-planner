@@ -840,12 +840,61 @@ describe('piece definitions (paths)', () => {
     expect(c.has('C45')).toBe(true);
   });
 
-  it('the bridge holds both ends of a straight two levels up', () => {
-    const span = placeChain(cat, startPose(0, 0, 0, 2), [S]).pieces;
-    const v = validateLayout(cat, span, { owned: { S1: 1, VB: 1 } });
-    expect(v.supports.unsupported).toEqual({});
-    expect(v.supports.used).toEqual({ VB: 1 });
+  describe('the bridge', () => {
+    const plan = (codes: string[], owned: Record<string, number>, z = 2) => {
+      const pieces = placeChain(
+        cat,
+        startPose(0, 0, 0, z),
+        codes.map((c) => step(c)),
+      ).pieces;
+      return { pieces, ...validateLayout(cat, pieces, { owned }).supports };
+    };
+    const held = (p: ReturnType<typeof plan>) => p.joints.filter((j) => j.uses?.VB);
+
+    it('holds both ends of a straight two levels up', () => {
+      const p = plan(['S1'], { VB: 1 });
+      expect(p.unsupported).toEqual({});
+      expect(p.used).toEqual({ VB: 1 });
+      expect(held(p).map((j) => j.carries)).toEqual([[p.pieces[0].uid], [p.pieces[0].uid]]);
+    });
+
+    it('is not shared between joints that are not the ends of one straight', () => {
+      // a curve has two raised ends, but the bridge can't carry it
+      expect(plan(['C'], { VB: 1 })).toMatchObject({ used: {}, unsupported: { 2: 2 } });
+      // nor a straight shorter than its deck, or one at another height
+      expect(plan(['S2'], { VB: 1 })).toMatchObject({ used: {}, unsupported: { 2: 2 } });
+      expect(plan(['S1'], { VB: 1 }, 1)).toMatchObject({ used: {}, unsupported: { 1: 2 } });
+    });
+
+    it('goes under the straight, leaving other supports for the rest', () => {
+      const p = plan(['C', 'S1', 'C'], { VB: 1, RS2: 4, D1: 2 });
+      expect(p.unsupported).toEqual({});
+      expect(p.used).toEqual({ VB: 1, RS2: 4, D1: 2 });
+      expect(held(p)).toHaveLength(2);
+      for (const j of held(p)) expect(j.pieceIds).toContain(p.pieces[1].uid);
+    });
+
+    it('carries one straight each, and two bridges never share a joint', () => {
+      // three straights in a row have four joints: two bridges take the outer two
+      const p = plan(['S1', 'ES3', 'TU4'], { VB: 3 });
+      expect(p.used).toEqual({ VB: 2 });
+      expect(p.unsupported).toEqual({});
+      expect([...new Set(held(p).flatMap((j) => j.carries!))].sort()).toEqual([p.pieces[0].uid, p.pieces[2].uid].sort());
+      // two straights have three joints: one is left over
+      expect(plan(['S1', 'S1'], { VB: 2 })).toMatchObject({ used: { VB: 1 }, unsupported: { 2: 1 } });
+    });
   });
+
+  it('generated layouts only put the bridge under a straight', () => {
+    const owned = inventoryTotals({ kits: { GLK80: 1, HNP81: 1 }, loose: {} }, BUILTIN_KITS);
+    for (const c of generateLayouts(cat, { owned, timeBudgetMs: 2500, seed: 2, results: 8 })) {
+      const at = c.supports.filter((j) => j.uses?.VB);
+      const straight = at.length ? c.pieces.find((p) => p.uid === at[0].carries![0]) : undefined;
+      expect(at.length === 0 || at.length === 2).toBe(true);
+      if (straight) expect(cat.get(straight.code).category).toBe('straight');
+      for (const j of at) expect(j.pieceIds).toContain(straight!.uid);
+    }
+  }, 20000);
 });
 
 describe('sharing', () => {

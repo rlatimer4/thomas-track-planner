@@ -10,6 +10,13 @@ function list(counts: Counts) {
     .join(', ');
 }
 
+function supportStep(j: AssemblyStep['supports'][number]) {
+  if (j.self) return 'built-in support';
+  if (!j.uses) return 'stop, support missing';
+  if (j.inPlace) return 'rests on the ' + Object.keys(j.uses).join(', ') + ' already placed';
+  return 'place ' + list(j.uses) + (j.carries ? ', to hold both ends of a straight' : '');
+}
+
 function Instruction({ step }: { step: AssemblyStep }) {
   const { catalog } = useStore();
   const { piece, connections, supports } = step;
@@ -23,7 +30,7 @@ function Instruction({ step }: { step: AssemblyStep }) {
       </strong>
       {supports.map((j, i) => (
         <div key={i}>
-          Level {j.level} — {j.self ? 'built-in support' : j.uses ? 'place ' + list(j.uses) : 'stop, support missing'}
+          Level {j.level} — {supportStep(j)}
         </div>
       ))}
       <div>

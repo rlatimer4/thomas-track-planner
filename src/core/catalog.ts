@@ -92,7 +92,7 @@ export interface PieceSpec {
   pairedSupport?: boolean;
   /** Supports that can be stacked on each other to reach higher levels. */
   stackable?: boolean;
-  /** How many raised joints one of these supports holds (the bridge holds both ends of a straight). */
+  /** How many raised joints in a row one of these supports holds, spanning the straights between them (the bridge: 2, one straight). */
   jointsHeld?: number;
   /** Pieces that hold themselves up when elevated (the bucket, the lid). */
   selfSupporting?: boolean;

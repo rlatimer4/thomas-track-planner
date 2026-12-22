@@ -73,7 +73,7 @@ Piece-wide settings:
 | `supportedPorts` | Ends whose joint the piece holds up itself (AR1's rock base holds `b`) |
 | `cannotJoin` | Codes this piece physically can't connect to (AR1 can't join `XB`) |
 | `body` | Solid block other track can't pass through, in S, between two levels, optionally with a tunnel (the bucket) |
-| `supportLevel`, `pairedSupport`, `stackable`, `jointsHeld` | For supports: the level held, whether used in pairs with a D1 deck, whether they stack, and how many joints one holds |
+| `supportLevel`, `pairedSupport`, `stackable`, `jointsHeld` | For supports: the level held, whether used in pairs with a D1 deck, whether they stack, and how many joints in a row one holds (more than 1: it spans full-length straights, so it only goes where straights link that many raised joints) |
 | `approximate` | The sizes are estimates (shows an "estimated" badge) |
 
 ### Examples
