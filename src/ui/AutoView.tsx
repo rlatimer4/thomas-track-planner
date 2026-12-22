@@ -1,8 +1,9 @@
-import { addCounts, presets, type Preset } from '../core';
-import { useEffect, useRef, useState } from 'react';
-import { newLayout, RULES, type AutoGenOptions, type Candidate, type LayoutStyle } from '../core';
+import { addCounts, presets, type Preset, groupIssues } from '../core';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { newLayout, type AutoGenOptions, type Candidate, type LayoutStyle } from '../core';
 import { useStore, fmtLen, parseLen } from './store';
 import { LayoutPreview } from './TrackPieces';
+import { Icon } from './icons';
 import type { AutoGenRequest } from './autogen.worker';
 
 const PRINCIPLES = [
@@ -155,7 +156,7 @@ export function AutoView({ onOpen }: { onOpen: () => void }) {
             Keeping {locked.length} locked pieces from {currentLayout.name}. Unlock in Build to remove this constraint.
           </p>
         )}
-        <label>
+        <label className="preset">
           Design preset{' '}
           <select value={preset} onChange={(e) => choosePreset(e.target.value as Preset | '')}>
             <option value="">Custom</option>
@@ -164,9 +165,9 @@ export function AutoView({ onOpen }: { onOpen: () => void }) {
             ))}
           </select>
         </label>
-        <details>
+        <details className="card">
           <summary>Design constraints and preferences</summary>
-          <div className="card options">
+          <div className="options">
             <label>
               Add required piece
               <select value="" onChange={(e) => setRequired(codes(required + ',' + e.target.value).join(', '))}>
@@ -196,13 +197,13 @@ export function AutoView({ onOpen }: { onOpen: () => void }) {
             <label>
               Preferred bridge crossings <input type="number" min="0" value={bridges} onChange={(e) => setBridges(e.target.value)} />
             </label>
-            <label>
+            <label className="check">
               <input type="checkbox" checked={preferTunnel} onChange={(e) => setTunnel(e.target.checked)} /> Prefer a tunnel
             </label>
-            <label>
+            <label className="check">
               <input type="checkbox" checked={simple} onChange={(e) => setSimple(e.target.checked)} /> Favor easy assembly
             </label>
-            <label>
+            <label className="check">
               <input type="checkbox" checked={requireCapacity} onChange={(e) => setCapacity(e.target.checked)} /> Require capacity for{' '}
               {params.engineCount} engines (set in Settings)
             </label>
@@ -284,8 +285,8 @@ export function AutoView({ onOpen }: { onOpen: () => void }) {
               <option value={8}>Thorough (8 s)</option>
             </select>
           </label>
-          <button className="primary" onClick={generate} disabled={busy}>
-            {busy ? 'Designing…' : results ? 'Generate again' : 'Generate layouts'}
+          <button className="primary big" onClick={generate} disabled={busy}>
+            <Icon name="wand" /> {busy ? 'Designing…' : results ? 'Generate again' : 'Generate layouts'}
           </button>
         </div>
         {error && <p className="bad">Error: {error}</p>}
@@ -298,38 +299,11 @@ export function AutoView({ onOpen }: { onOpen: () => void }) {
         {results && results.length > 0 && (
           <div className="results">
             {results.map((c, i) => (
-              <div key={i} className="card result">
-                <LayoutPreview cat={cat} pieces={c.pieces} size={220} supports={c.supports} improvised={improvised} />
-                <div className="result-head">
-                  <strong>{c.name}</strong>
-                  <span
-                    className="score"
-                    title={Object.entries(c.breakdown)
-                      .map(([k, v]) => `${k}: ${v > 0 ? '+' : ''}${v}`)
-                      .join('\n')}
-                  >
-                    {Math.round(c.score)} pts
-                  </span>
-                </div>
-                <div className="muted small">
-                  {c.pieces.length} pieces · {fmtLen(c.width, units)} × {fmtLen(c.depth, units)}
-                </div>
-                <ul className="features">
-                  {c.features.map((f) => (
-                    <li key={f}>{f}</li>
-                  ))}
-                  {c.issues
-                    .filter((x) => x.severity !== 'error')
-                    .map((x, n) => (
-                      <li key={`i${n}`} className={x.severity}>
-                        {RULES[x.rule]?.title ?? x.rule}: {x.message}
-                      </li>
-                    ))}
-                </ul>
+              <ResultCard key={i} c={c} improvised={improvised}>
                 <button className="primary" onClick={() => open(c)}>
                   Open in builder
                 </button>
-              </div>
+              </ResultCard>
             ))}
           </div>
         )}
@@ -346,5 +320,64 @@ export function AutoView({ onOpen }: { onOpen: () => void }) {
         </dl>
       </section>
     </div>
+  );
+}
+
+/** One generated layout: big drawing, what makes it special, and any notes combined and tucked away. */
+function ResultCard({ c, improvised, children }: { c: Candidate; improvised: boolean; children: ReactNode }) {
+  const { catalog: cat, units } = useStore();
+  const groups = groupIssues(c.issues.filter((i) => i.severity !== 'error'));
+  const warnings = groups.filter((g) => g.severity === 'warning');
+  const notes = groups.filter((g) => g.severity === 'info');
+  return (
+    <article className="card result">
+      <div className="floor art">
+        <LayoutPreview cat={cat} pieces={c.pieces} size={270} supports={c.supports} improvised={improvised} />
+      </div>
+      <div className="result-head">
+        <h3>{c.name}</h3>
+        <span
+          className="score"
+          title={Object.entries(c.breakdown)
+            .map(([k, v]) => `${k}: ${v > 0 ? '+' : ''}${v}`)
+            .join('\n')}
+        >
+          {Math.round(c.score)} pts
+        </span>
+      </div>
+      <p className="muted">
+        {c.pieces.length} pieces · {fmtLen(c.width, units)} × {fmtLen(c.depth, units)}
+      </p>
+      <ul className="tags">
+        {c.features.map((f) => (
+          <li key={f}>{f}</li>
+        ))}
+      </ul>
+      {warnings.map((g) => (
+        <p key={g.rule} className="heads-up">
+          <Icon name="warning" size={17} />
+          <span>
+            <strong>{g.title}</strong>
+            {g.items.length > 1 && ` ×${g.items.length}`}. {g.items[0].message}
+          </span>
+        </p>
+      ))}
+      {notes.length > 0 && (
+        <details className="notes">
+          <summary>
+            {notes.length} note{notes.length > 1 ? 's' : ''}
+          </summary>
+          <ul>
+            {notes.map((g) => (
+              <li key={g.rule}>
+                <strong>{g.title}</strong>
+                {g.items.length > 1 && ` ×${g.items.length}`}. {g.items[0].message}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {children}
+    </article>
   );
 }

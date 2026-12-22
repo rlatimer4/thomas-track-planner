@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
-import { assemblyPlan, layoutBounds, pieceCounts, worldSamples, type Counts, type AssemblyStep } from '../core';
+import { artBounds, assemblyPlan, layoutBounds, pieceCounts, worldSamples, type Counts, type AssemblyStep } from '../core';
 import { fmtLen, useStore } from './store';
-import { LayoutPreview, TrackPiece, SupportMarks } from './TrackPieces';
+import { LayoutPreview, SupportMarks, TrackLayers } from './TrackPieces';
+import { Icon } from './icons';
 
 function list(counts: Counts) {
   return Object.entries(counts)
@@ -45,15 +46,20 @@ export function BuildAlong() {
   if (!steps.length)
     return (
       <div className="page">
-        <h2>Build Along</h2>Add track in Build or open an Auto design to get started.
+        <h2>Build Along</h2>
+        <p>Add track in Build or open an Auto design to get started.</p>
       </div>
     );
   const signature = JSON.stringify(steps);
   const saved = assembly[id];
   const done = saved?.signature === signature ? saved.done : 0;
   const advance = (n: number) => update((s) => ({ ...s, assembly: { ...s.assembly, [id]: { signature, done: n } } }));
-  const { minX, minY, width, height } = layoutBounds(catalog, pieces);
+  const { width, height } = layoutBounds(catalog, pieces);
+  const area = artBounds(catalog, pieces);
   const current = steps[done];
+  const order = new Map(steps.map((s, i) => [s.piece.uid, i]));
+  // supports appear on the drawing as their step is reached
+  const placed = steps.slice(0, done + 1).flatMap((s) => s.supports);
   const remaining = pieceCounts(
     steps.slice(done).map((s) => s.piece),
     catalog,
@@ -64,18 +70,27 @@ export function BuildAlong() {
       <p>
         {fmtLen(width, units)} × {fmtLen(height, units)} · {steps.length} pieces
       </p>
-      <svg role="img" aria-label="Track in assembly order" viewBox={[minX - 40, minY - 40, width + 80, height + 80].join(' ')}>
-        {steps.map(({ piece }, i) => (
-          <TrackPiece key={piece.uid} cat={catalog} piece={piece} selected={i === done} dimmed={i > done} />
-        ))}
-        <SupportMarks joints={current?.supports ?? []} scale={600 / (width + 80)} labels />
+      <svg
+        className="floor"
+        role="img"
+        aria-label="Track in assembly order"
+        viewBox={[area.x - 40, area.y - 40, area.w + 80, area.h + 80].join(' ')}
+      >
+        <TrackLayers
+          cat={catalog}
+          pieces={pieces}
+          joints={placed}
+          selected={(uid) => uid === current?.piece.uid}
+          dimmed={(uid) => order.get(uid)! > done}
+        />
+        <SupportMarks cat={catalog} pieces={pieces} joints={current?.supports ?? []} scale={600 / (width + 80)} />
         {steps.map(({ piece }, i) => {
           const path = worldSamples(catalog, piece)[0];
           const { x, y } = path[Math.floor(path.length / 2)];
           return (
-            <g key={piece.uid} transform={`translate(${x} ${y})`}>
-              <circle r={i === done ? 24 : 17} fill={i === done ? '#1d4ed8' : 'white'} stroke="#172554" strokeWidth={2} />
-              <text textAnchor="middle" dy="0.35em" fill={i === done ? 'white' : '#172554'} fontSize={18} fontWeight="bold">
+            <g key={piece.uid} transform={`translate(${x} ${y})`} className={`step-mark ${i < done ? 'done' : i === done ? 'now' : ''}`}>
+              <circle r={i === done ? 26 : 17} strokeWidth={3} />
+              <text textAnchor="middle" dy="0.35em" fontSize={i === done ? 24 : 18}>
                 {i + 1}
               </text>
             </g>
@@ -84,6 +99,10 @@ export function BuildAlong() {
       </svg>
       <div className="guide-controls">
         <div aria-live="polite">
+          {/* how far along the plan is */}
+          <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done}>
+            <i style={{ width: `${(100 * done) / steps.length}%` }} />
+          </div>
           <h3>{current ? 'Step ' + (done + 1) + ' of ' + steps.length : 'All steps complete'}</h3>
           {current && <Instruction step={current} />}
         </div>
@@ -97,7 +116,9 @@ export function BuildAlong() {
         ) : (
           <button onClick={() => advance(0)}>Start over</button>
         )}
-        <button onClick={() => window.print()}>Print plan</button>
+        <button onClick={() => window.print()}>
+          <Icon name="print" size={17} /> Print plan
+        </button>
         {current && <p>Track left — {list(remaining)}</p>}
       </div>
       {supports.joints.some((j) => !j.uses && !j.self) && (

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { portKey, traceRun, validateLayout, RULES } from '../core';
 import { fmtLen, useStore } from './store';
 import { mountScene, type PreviewOptions } from './scene';
+import { Icon } from './icons';
 
 export default function Preview() {
   const { catalog, currentLayout, owned, units } = useStore();
@@ -34,7 +35,13 @@ export default function Preview() {
       console.error(error);
     }
   }, [catalog, pieces, owned, run, options]);
-  if (!run) return <div className="page">Add track in Build to see a 3D preview.</div>;
+  if (!run)
+    return (
+      <div className="page">
+        <h2>3D</h2>
+        <p>Add track in Build to see a 3D preview.</p>
+      </div>
+    );
   const switches = pieces.filter((p) => Object.values(catalog.get(p.code).routes).some((outs) => outs.length > 1));
   const hazards = validation.issues.filter((i) => ['headroom', 'overlap', 'too-close', 'trailing-switch', 'level-step'].includes(i.rule));
   return (
@@ -42,14 +49,16 @@ export default function Preview() {
       <h2>{currentLayout.name} · 3D</h2>
       <div className="card options">
         <button className="primary" onClick={() => set({ ...options, mode: 'run' })}>
-          Run trains
+          <Icon name="play" size={17} /> Run trains
         </button>
-        <button onClick={() => set({ ...options, mode: 'idle' })}>Stop</button>
+        <button onClick={() => set({ ...options, mode: 'idle' })}>
+          <Icon name="stop" size={17} /> Stop
+        </button>
         <button onClick={() => set({ ...options, mode: 'build' })}>Animate assembly</button>
         <button aria-pressed={options.ground} onClick={() => set({ ...options, ground: !options.ground })}>
           {options.ground ? 'Overview' : 'Ground view'}
         </button>
-        <label>
+        <label className="check">
           <input type="checkbox" checked={options.clearance} onChange={(e) => set({ ...options, clearance: e.target.checked })} /> Clearance
         </label>
       </div>
@@ -57,7 +66,7 @@ export default function Preview() {
       <p role="status">
         {status} · Route ends in {run.end} · {fmtLen(run.length, units)}
       </p>
-      <p>
+      <p className="muted">
         Drag to orbit, right-drag to pan, scroll to zoom. Use two fingers to pan and pinch. Focus the view and use arrow keys to orbit and +
         or − to zoom.
       </p>
@@ -80,7 +89,7 @@ export default function Preview() {
             ))}
           </select>
         </label>
-        <label>
+        <label className="check">
           <input
             type="checkbox"
             checked={options.opposing}
@@ -89,7 +98,7 @@ export default function Preview() {
           />{' '}
           Opposite directions
         </label>
-        <label>
+        <label className="check">
           <input
             type="checkbox"
             checked={options.faster}
@@ -114,7 +123,7 @@ export default function Preview() {
           );
         })}
       </div>
-      <p>
+      <p className="muted">
         Changing controls restarts the preview. Trains follow one selected route. Collision checks approximate each train using the length
         and width in Settings. Red pillars indicate missing supports.
       </p>

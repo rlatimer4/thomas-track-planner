@@ -1,131 +1,164 @@
-import { memo } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 import {
-  LEVEL_COLORS,
-  applyTransform,
+  artBounds,
+  bridgeArt,
   dirVec,
-  drawOrder,
+  drawLayers,
+  levelColor,
+  pieceArt,
+  pieceShadow,
+  pieceTag,
+  pieceTransform,
+  placeLabels,
+  supportArt,
   worldPorts,
   worldSamples,
   type Catalog,
   type PlacedPiece,
-  type Sample,
+  type Shape,
   type SupportJoint,
 } from '../core';
 
-function pathD(pts: { x: number; y: number }[]): string {
-  return pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
+export function Shapes({ of }: { of: Shape[] }) {
+  return of.map((s, i) => (
+    <path
+      key={i}
+      d={s.d}
+      fill={s.fill ?? 'none'}
+      stroke={s.stroke}
+      strokeWidth={s.stroke ? s.width : undefined}
+      strokeDasharray={s.dash}
+      strokeDashoffset={s.dashOffset}
+      opacity={s.opacity}
+      strokeLinecap={s.round ? 'round' : undefined}
+      strokeLinejoin={s.round ? 'round' : undefined}
+    />
+  ));
 }
 
-/** Offset a polyline sideways by `d` (positive = right of travel in y-down coords). */
-function offset(samples: Sample[], d: number) {
-  return samples.map((s, i) => {
-    const a = samples[Math.max(0, i - 1)];
-    const b = samples[Math.min(samples.length - 1, i + 1)];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len = Math.hypot(dx, dy) || 1;
-    return { x: s.x - (dy / len) * d, y: s.y + (dx / len) * d };
-  });
-}
-
-export const levelColor = (z: number) => LEVEL_COLORS[Math.max(0, Math.min(LEVEL_COLORS.length - 1, Math.round(z)))];
-
-interface PieceProps {
-  cat: Catalog;
-  piece: PlacedPiece;
-  selected?: boolean;
-  problem?: boolean;
-  dimmed?: boolean;
-  labels?: boolean;
-  onPointerDown?: (e: React.PointerEvent, uid: string) => void;
-}
-
-export const TrackPiece = memo(function TrackPiece({ cat, piece, selected, problem, dimmed, labels, onPointerDown }: PieceProps) {
-  const t = cat.get(piece.code);
-  const tw = cat.params.trackWidth;
-  const paths = worldSamples(cat, piece);
-  const maxZ = Math.max(...paths.flat().map((s) => s.z));
+const PieceArtwork = memo(function PieceArtwork({ cat, code }: { cat: Catalog; code: string }) {
+  const art = pieceArt(cat, code);
   return (
-    <g
-      className="piece"
-      data-uid={piece.uid}
-      data-code={piece.code}
-      opacity={dimmed ? 0.35 : 1}
-      onPointerDown={onPointerDown ? (e) => onPointerDown(e, piece.uid) : undefined}
-      style={{ cursor: onPointerDown ? 'pointer' : undefined }}
-    >
-      {t.bodyRect && (
-        <polygon
-          points={[
-            [t.bodyRect.x, t.bodyRect.y],
-            [t.bodyRect.x + t.bodyRect.w, t.bodyRect.y],
-            [t.bodyRect.x + t.bodyRect.w, t.bodyRect.y + t.bodyRect.h],
-            [t.bodyRect.x, t.bodyRect.y + t.bodyRect.h],
-          ]
-            .map(([x, y]) => applyTransform(piece, { x, y }))
-            .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-            .join(' ')}
-          fill={t.bodyRect.zMax > 1 ? '#cbd5e1' : '#e2e8f0'}
-          stroke="#94a3b8"
-          strokeWidth={3}
-        />
-      )}
-      {t.bodyRect?.tunnel &&
-        [-1, 1].map((side) => {
-          const r = t.bodyRect!;
-          const y = side * r.tunnel!;
-          const a = applyTransform(piece, { x: r.x, y });
-          const b = applyTransform(piece, { x: r.x + r.w, y });
-          // dashed edges of the tunnel opening underneath
-          return <line key={side} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#64748b" strokeWidth={3} strokeDasharray="10 8" />;
-        })}
-      {paths
-        .map((s, i) => ({ s, i }))
-        // draw the lowest paths first so a tunnel shows underneath the crossing
-        .sort((a, b) => a.s[0].z - b.s[0].z)
-        .map(({ s, i }) => {
-          const d = pathD(s);
-          return (
-            <g key={i}>
-              {/* outline: shows selection/problems, and keeps crossings readable */}
-              <path
-                d={d}
-                fill="none"
-                stroke={selected ? '#f59e0b' : problem ? '#ef4444' : '#ffffff'}
-                strokeWidth={tw + (selected || problem ? 14 : 6)}
-              />
-              {maxZ > 0.01 && <path d={d} fill="none" stroke={levelColor(maxZ)} strokeWidth={tw + 4} opacity={0.85} />}
-              <path d={d} fill="none" stroke={t.color} strokeWidth={tw} />
-              <path d={d} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth={tw * 0.78} strokeDasharray="3 7" />
-              <path d={pathD(offset(s, tw * 0.2))} fill="none" stroke="#e5e7eb" strokeWidth={2.5} />
-              <path d={pathD(offset(s, -tw * 0.2))} fill="none" stroke="#e5e7eb" strokeWidth={2.5} />
-            </g>
-          );
-        })}
-      {t.category === 'buffer' && (
-        <circle
-          cx={paths[0][paths[0].length - 1].x}
-          cy={paths[0][paths[0].length - 1].y}
-          r={tw * 0.45}
-          fill="#dc2626"
-          stroke="#fff"
-          strokeWidth={3}
-        />
-      )}
-      {labels && (
-        <text
-          x={paths[0][Math.floor(paths[0].length / 2)].x}
-          y={paths[0][Math.floor(paths[0].length / 2)].y}
-          className="piece-label"
-          textAnchor="middle"
-          dominantBaseline="central"
-        >
-          {piece.code}
-        </text>
+    <>
+      {/* a gap-free target, so taps between the sleepers still hit the piece */}
+      {art.outline.map((d, i) => (
+        <path key={i} d={d} fill="none" stroke="transparent" strokeWidth={art.outlineWidth} />
+      ))}
+      <Shapes of={art.base} />
+      <Shapes of={art.track} />
+      <Shapes of={art.top} />
+    </>
+  );
+});
+
+const Shadow = memo(function Shadow({ cat, piece }: { cat: Catalog; piece: PlacedPiece }) {
+  return <Shapes of={pieceShadow(cat, piece)} />;
+});
+
+/** Code and level of a piece, on a white tag that stays upright. */
+function PieceTag({ cat, piece }: { cat: Catalog; piece: PlacedPiece }) {
+  const t = pieceTag(cat, piece);
+  const badge = t.level ? t.h - 3 : 0;
+  return (
+    <g className="piece-tag" transform={`translate(${(t.x - t.w / 2).toFixed(1)} ${t.y.toFixed(1)})`}>
+      <rect y={-t.h / 2} width={t.w} height={t.h} rx={t.h / 2} />
+      <text x={(t.w - badge) / 2} dy="0.35em">
+        {t.code}
+      </text>
+      {badge > 0 && (
+        <>
+          <circle cx={t.w - t.h / 2} r={badge / 2} fill={levelColor(t.level)} />
+          <text className="level" x={t.w - t.h / 2} dy="0.35em">
+            {t.level}
+          </text>
+        </>
       )}
     </g>
   );
-});
+}
+
+const NONE: SupportJoint[] = [];
+
+/** Track, with its shadows and supports, drawn from the floor up. */
+export function TrackLayers({
+  cat,
+  pieces,
+  joints = NONE,
+  labels,
+  selected,
+  problem,
+  dimmed,
+  onPointerDown,
+}: {
+  cat: Catalog;
+  pieces: PlacedPiece[];
+  /** Raised joints; the supports under them are drawn. */
+  joints?: SupportJoint[];
+  labels?: boolean;
+  selected?: (uid: string) => boolean;
+  problem?: (uid: string) => boolean;
+  dimmed?: (uid: string) => boolean;
+  onPointerDown?: (e: React.PointerEvent, uid: string) => void;
+}) {
+  const layers = useMemo(() => drawLayers(cat, pieces), [cat, pieces]);
+  const byUid = useMemo(() => new Map(pieces.map((p) => [p.uid, p])), [pieces]);
+  return layers.map((layer, i) => {
+    const from = i ? layers[i - 1].level : -Infinity;
+    const here = joints.filter((j) => j.level > from && j.level <= layer.level);
+    return (
+      <Fragment key={layer.level}>
+        <g className="track-shadow" pointerEvents="none">
+          {layer.pieces.map((p) => (dimmed?.(p.uid) ? null : <Shadow key={p.uid} cat={cat} piece={p} />))}
+        </g>
+        {here.length > 0 && (
+          <g pointerEvents="none">
+            {here.map((j) => (
+              <Shapes key={`${j.x},${j.y}`} of={supportArt(cat, j, byUid)} />
+            ))}
+            <Shapes of={bridgeArt(cat, here, layer.pieces)} />
+          </g>
+        )}
+        {/* glows go under every piece of the layer, so neighbours don't hide them */}
+        <g pointerEvents="none">
+          {layer.pieces.map((p) => {
+            const kind = selected?.(p.uid) ? 'selected' : problem?.(p.uid) ? 'problem' : '';
+            const art = kind && pieceArt(cat, p.code);
+            return (
+              art && (
+                <g key={p.uid} className={`glow ${kind}`} transform={pieceTransform(p)}>
+                  {art.outline.map((d, n) => (
+                    <path key={n} d={d} strokeWidth={art.outlineWidth + 20} />
+                  ))}
+                </g>
+              )
+            );
+          })}
+        </g>
+        {layer.pieces.map((p) => (
+          <g
+            key={p.uid}
+            className="piece"
+            data-uid={p.uid}
+            data-code={p.code}
+            opacity={dimmed?.(p.uid) ? 0.28 : 1}
+            transform={pieceTransform(p)}
+            onPointerDown={onPointerDown ? (e) => onPointerDown(e, p.uid) : undefined}
+            style={onPointerDown && { cursor: 'pointer' }}
+          >
+            <PieceArtwork cat={cat} code={p.code} />
+          </g>
+        ))}
+        {labels && (
+          <g pointerEvents="none">
+            {layer.pieces.map((p) => (
+              <PieceTag key={p.uid} cat={cat} piece={p} />
+            ))}
+          </g>
+        )}
+      </Fragment>
+    );
+  });
+}
 
 /** Small static drawing of a layout, for previews and catalogue thumbnails. */
 export function LayoutPreview({
@@ -142,35 +175,46 @@ export function LayoutPreview({
   pieces: PlacedPiece[];
   size?: number;
   labels?: boolean;
-  /** Raised joints to mark with their supports. */
+  /** Raised joints to draw with their supports. */
   supports?: SupportJoint[];
   improvised?: boolean;
   showPorts?: boolean;
   labelPorts?: boolean;
 }) {
-  const pts = pieces.flatMap((p) => worldSamples(cat, p).flat());
-  const pad = cat.params.trackWidth + (labelPorts ? 70 : showPorts ? 40 : 10);
-  const minX = Math.min(...pts.map((p) => p.x)) - pad;
-  const minY = Math.min(...pts.map((p) => p.y)) - pad;
-  const maxX = Math.max(...pts.map((p) => p.x)) + pad;
-  const maxY = Math.max(...pts.map((p) => p.y)) + pad;
-  const sorted = drawOrder(cat, pieces);
+  const box = useMemo(() => {
+    const b = artBounds(cat, pieces);
+    const pad = labelPorts ? 58 : showPorts ? 30 : 10;
+    return { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad };
+  }, [cat, pieces, labelPorts, showPorts]);
   return (
-    <svg viewBox={`${minX} ${minY} ${maxX - minX} ${maxY - minY}`} width="100%" style={{ maxHeight: size }} role="img">
-      {sorted.map((p) => (
-        <TrackPiece key={p.uid} cat={cat} piece={p} labels={labels} />
-      ))}
-      {supports && <SupportMarks joints={supports} scale={size / Math.max(1, maxX - minX)} labels={false} improvised={improvised} />}
+    <svg
+      className="layout-preview"
+      viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`}
+      style={{ maxHeight: size }}
+      role="img"
+      aria-label="Track drawing"
+    >
+      <TrackLayers cat={cat} pieces={pieces} labels={labels} joints={supports} />
+      {supports && (
+        <SupportMarks
+          cat={cat}
+          pieces={pieces}
+          joints={supports}
+          scale={size / Math.max(1, box.w)}
+          labels={false}
+          improvised={improvised}
+        />
+      )}
       {showPorts &&
         pieces.flatMap((p) =>
           worldPorts(cat, p).map((wp) => {
             const d = dirVec(wp.dir);
             return (
-              <g key={`${p.uid}${wp.port}`}>
-                <line x1={wp.x} y1={wp.y} x2={wp.x + d.x * 30} y2={wp.y + d.y * 30} stroke="#16a34a" strokeWidth={6} />
-                <circle cx={wp.x} cy={wp.y} r={11} fill="#22c55e" stroke="#fff" strokeWidth={3} />
+              <g key={`${p.uid}${wp.port}`} className="end-mark">
+                <line x1={wp.x} y1={wp.y} x2={wp.x + d.x * 27} y2={wp.y + d.y * 27} />
+                <circle cx={wp.x} cy={wp.y} r={10} />
                 {(wp.z !== 0 || labelPorts) && (
-                  <text x={wp.x - d.x * 34} y={wp.y - d.y * 34 - 18} fontSize={22} textAnchor="middle" className="port-label">
+                  <text x={wp.x + d.x * 46} y={wp.y + d.y * 46} dy="0.35em" fontSize={24} textAnchor="middle" className="port-label">
                     {labelPorts ? wp.port : ''}
                     {wp.z !== 0 ? `${labelPorts ? ' ' : ''}L${wp.z}` : ''}
                   </text>
@@ -183,55 +227,74 @@ export function LayoutPreview({
   );
 }
 
-/** Marker under each raised joint: the supports placed there, a grey dot if it holds itself up, red if unsupported. */
+/** What to say about a raised joint: the supports to use, or that there are none. */
+export function supportText(j: SupportJoint, improvised = false): string {
+  if (!j.uses) return improvised ? `L${j.level}: improvise` : `L${j.level}: no support`;
+  return Object.entries(j.uses)
+    .sort(([a], [b]) => (a === 'D1' ? 1 : b === 'D1' ? -1 : a.localeCompare(b)))
+    .map(([c, n]) => (n > 1 ? `${c}×${n}` : c))
+    .join(' + ');
+}
+
+/**
+ * Notes for raised joints: which supports go there, and a warning where none do. Each note sits in clear space
+ * beside its joint, with a line back to it.
+ */
 export function SupportMarks({
+  cat,
+  pieces,
   joints,
   scale,
   labels = true,
+  tags = false,
   improvised = false,
 }: {
+  cat: Catalog;
+  pieces: PlacedPiece[];
   joints: SupportJoint[];
   scale: number;
-  /** Text under each marker (off for small previews). */
+  /** Notes beside each joint (off for small previews, which only flag missing supports). */
   labels?: boolean;
+  /** Piece codes are showing, so keep clear of them. */
+  tags?: boolean;
   /** Joints without a support are to be propped up with something else: amber, not red. */
   improvised?: boolean;
 }) {
-  const r = 9 / Math.max(scale, 0.3);
-  const font = 13 / Math.max(scale, 0.3);
+  const k = 1 / Math.max(scale, 0.3);
+  const font = 12.5 * k;
+  const shown = useMemo(() => joints.filter((j) => !j.self), [joints]);
+  const boxes = useMemo(() => {
+    if (!labels || !shown.length) return [];
+    return placeLabels(
+      shown.map((j) => ({ x: j.x, y: j.y, w: supportText(j, improvised).length * font * 0.6 + 12 * k, h: font * 1.6 })),
+      pieces.flatMap((p) => worldSamples(cat, p).flatMap((path) => path.filter((_, i) => i % 3 === 0))),
+      tags ? pieces.map((p) => pieceTag(cat, p)) : [],
+      cat.params.trackWidth * 0.8 + 4 * k,
+    );
+  }, [cat, pieces, shown, labels, tags, improvised, font, k]);
   return (
     <g className="support-marks" pointerEvents="none">
-      {joints.map((j, i) => {
-        if (j.self) return <circle key={i} cx={j.x} cy={j.y} r={r * 0.55} fill="#94a3b8" stroke="#fff" strokeWidth={2 / scale} />;
-        const label = j.uses
-          ? Object.entries(j.uses)
-              .sort(([a], [b]) => (a === 'D1' ? 1 : b === 'D1' ? -1 : a.localeCompare(b)))
-              .map(([c, n]) => (n > 1 ? `${c}×${n}` : c))
-              .join(' + ')
-          : improvised
-            ? `L${j.level}: improvise`
-            : `L${j.level}: no support`;
-        const color = j.uses ? '#0284c7' : improvised ? '#d97706' : '#dc2626';
+      {shown.map((j, i) => {
+        const kind = j.uses ? 'ok' : improvised ? 'improvise' : 'missing';
+        const box = boxes[i];
         return (
-          <g key={i}>
-            <rect x={j.x - r} y={j.y - r} width={2 * r} height={2 * r} rx={r * 0.3} fill={color} stroke="#fff" strokeWidth={2 / scale} />
-            <text x={j.x} y={j.y} fontSize={r * 1.3} textAnchor="middle" dominantBaseline="central" fill="#fff" fontWeight={700}>
-              {j.uses ? j.level : '!'}
-            </text>
-            {labels && (
-              <text
-                x={j.x}
-                y={j.y + r + font * 0.9}
-                fontSize={font}
-                textAnchor="middle"
-                fill={color}
-                stroke="#fff"
-                strokeWidth={3 / scale}
-                paintOrder="stroke"
-                fontWeight={600}
-              >
-                {label}
-              </text>
+          <g key={i} className={kind}>
+            {box && <line x1={j.x} y1={j.y} x2={box.x} y2={box.y} strokeWidth={1.6 * k} />}
+            {!j.uses && (
+              <>
+                <circle cx={j.x} cy={j.y} r={9 * k} strokeWidth={2 * k} />
+                <text className="bang" x={j.x} y={j.y} dy="0.35em" fontSize={13 * k}>
+                  !
+                </text>
+              </>
+            )}
+            {box && (
+              <>
+                <rect x={box.x - box.w / 2} y={box.y - box.h / 2} width={box.w} height={box.h} rx={box.h / 2} strokeWidth={1.5 * k} />
+                <text x={box.x} y={box.y} dy="0.35em" fontSize={font}>
+                  {supportText(j, improvised)}
+                </text>
+              </>
             )}
           </g>
         );

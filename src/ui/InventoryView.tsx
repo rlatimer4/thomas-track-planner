@@ -128,7 +128,7 @@ export function InventoryView() {
                       {Object.entries(k.pieces)
                         .filter(([c]) => cat.has(c) && cat.get(c).isTrack)
                         .map(([code, n]) => (
-                          <div key={code} style={{ width: 72 }}>
+                          <div key={code} className="shape">
                             <LayoutPreview cat={cat} pieces={[{ uid: code, code, x: 0, y: 0, z: 0, rot: 0 }]} size={50} />
                             {n}× {code}
                           </div>
@@ -157,7 +157,7 @@ export function InventoryView() {
         <p className="muted">
           You own {trackTotal} track pieces and {supportTotal} supports. Use + and − to add loose pieces or record lost or broken ones.
         </p>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="card table-scroll">
           <table className="inv-table">
             <thead>
               <tr>

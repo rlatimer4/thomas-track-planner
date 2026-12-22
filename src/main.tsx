@@ -1,3 +1,5 @@
+import '@fontsource-variable/fredoka/wght.css';
+import '@fontsource-variable/nunito/wght.css';
 import { createRoot } from 'react-dom/client';
 import { App } from './ui/App';
 import { StoreProvider } from './ui/store';

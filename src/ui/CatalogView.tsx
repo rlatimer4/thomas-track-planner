@@ -155,7 +155,7 @@ export function CatalogView() {
             <div className="catalog-grid">
               {list.map((t) => (
                 <div key={t.code} className="card piece-card">
-                  <div className="piece-art">
+                  <div className="piece-art floor">
                     {t.isTrack ? (
                       <LayoutPreview cat={cat} pieces={[{ uid: t.code, code: t.code, x: 0, y: 0, rot: 0, z: 0 }]} size={90} showPorts />
                     ) : (

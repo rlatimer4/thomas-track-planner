@@ -34,14 +34,18 @@ export function Gallery({ onOpen }: { onOpen: () => void }) {
     const file = () => JSON.stringify(makeLayoutFile(layout, catalog), null, 2);
     const filename = name.replace(/[^\w-]+/g, '_') + '.track.json';
     return (
-      <article key={layout.id} className="card">
+      <article key={layout.id} className="card result">
+        <div className="floor art">
+          {pieces.length > 0 ? <LayoutPreview cat={catalog} pieces={pieces} size={200} /> : <span className="muted">No track yet</span>}
+        </div>
         <h3>{name}</h3>
-        {pieces.length > 0 && <LayoutPreview cat={catalog} pieces={pieces} size={180} />}
-        <p>
+        <p className="muted">
           {pieces.length} pieces · {fmtLen(width, units)} × {fmtLen(height, units)}
         </p>
         <div className="row">
-          <button onClick={() => open(layout, copy)}>{copy ? 'Use a copy' : 'Open'}</button>
+          <button className="primary" onClick={() => open(layout, copy)}>
+            {copy ? 'Use a copy' : 'Open'}
+          </button>
           <button onClick={() => saveTextFile(filename, file(), 'Track layout', 'json')}>Download</button>
           {navigator.canShare?.({ files: [new File([''], filename, { type: 'application/json' })] }) && (
             <button

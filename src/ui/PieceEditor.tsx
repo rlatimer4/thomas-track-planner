@@ -526,7 +526,7 @@ export function PieceEditor({ initial, editing, onDone }: { initial?: PieceSpec;
           </div>
 
           <div className="editor-side">
-            <div className="card preview">
+            <div className="card preview floor">
               {preview ? (
                 <LayoutPreview
                   cat={preview}
