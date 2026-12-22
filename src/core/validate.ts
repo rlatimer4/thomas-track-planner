@@ -45,6 +45,8 @@ export interface SupportJoint {
   self?: boolean;
   /** Support pieces placed under this joint, when the plan found some. */
   uses?: Counts;
+  /** The straights this joint's support carries, when one support (the bridge) also holds the joints at their other ends. */
+  carries?: string[];
 }
 
 export interface ValidationResult {
@@ -120,6 +122,39 @@ const issue = (rule: string, severity: Severity, message: string, uids: string[]
   at,
 });
 
+/**
+ * Rows of full-length straights joined end to end whose joints (all at one level) still need holding up: where a
+ * support that spans from joint to joint can go. Each row has one more joint than it has straights.
+ */
+function straightRows(cat: Catalog, byUid: Map<string, PlacedPiece>, joints: SupportJoint[]) {
+  const ends = new Map<string, SupportJoint[]>();
+  for (const j of joints) {
+    if (j.uses) continue;
+    for (const uid of j.pieceIds) ends.set(uid, [...(ends.get(uid) ?? []), j]);
+  }
+  const isSpan = (uid: string) => {
+    const t = cat.get(byUid.get(uid)!.code);
+    return t.category === 'straight' && t.ports.length === 2 && Math.abs(t.length - cat.params.straight) < 1 && ends.get(uid)?.length === 2;
+  };
+  const at = (j: SupportJoint) => j.pieceIds.filter(isSpan);
+  const rows: { straights: string[]; joints: SupportJoint[] }[] = [];
+  const seen = new Set<string>();
+  // straights can't close into a ring, so every row has an end to start from
+  for (const start of joints.filter((j) => at(j).length === 1)) {
+    const row = { straights: [] as string[], joints: [start] };
+    for (;;) {
+      const here = row.joints.at(-1)!;
+      const next = at(here).find((uid) => !seen.has(uid));
+      if (!next) break;
+      seen.add(next);
+      row.straights.push(next);
+      row.joints.push(ends.get(next)!.find((j) => j !== here)!);
+    }
+    if (row.straights.length) rows.push(row);
+  }
+  return rows;
+}
+
 /** Assign owned support pieces to raised joints. */
 export function planSupports(cat: Catalog, pieces: PlacedPiece[], conn: Connectivity, owned?: Counts): SupportPlan {
   const byUid = new Map(pieces.map((p) => [p.uid, p]));
@@ -149,10 +184,7 @@ export function planSupports(cat: Catalog, pieces: PlacedPiece[], conn: Connecti
     needed[level] = (needed[level] ?? 0) + 1;
     joints.push({ pieceIds, x: port.x, y: port.y, level });
   }
-  // supports that hold several joints (the bridge holds both ends of a straight) count once per joint
-  const held = (code: string) => (cat.has(code) ? (cat.get(code).jointsHeld ?? 1) : 1);
-  const avail: Counts = Object.fromEntries(Object.entries(owned ?? {}).map(([c, n]) => [c, n * held(c)]));
-  const usedJoints: Counts = {};
+  const avail: Counts = { ...owned };
   const used: Counts = {};
   const unsupported: Record<number, number> = {};
   const levels = Object.keys(needed)
@@ -165,7 +197,9 @@ export function planSupports(cat: Catalog, pieces: PlacedPiece[], conn: Connecti
   // at their own height and don't stack.
   const supportTypes = cat.supports().filter((t) => (t.supportLevel ?? 0) > 0);
   const paired = supportTypes.filter((t) => t.pairedSupport).sort((x, y) => y.supportLevel! - x.supportLevel!);
-  const single = supportTypes.filter((t) => !t.pairedSupport).sort((x, y) => y.supportLevel! - x.supportLevel!);
+  // supports like the bridge span from joint to joint, so they only work under straights
+  const spanning = supportTypes.filter((t) => !t.pairedSupport && (t.jointsHeld ?? 1) > 1);
+  const single = supportTypes.filter((t) => !t.pairedSupport && !spanning.includes(t)).sort((x, y) => y.supportLevel! - x.supportLevel!);
   const deck = cat.has('D1') ? 'D1' : undefined;
 
   /** Fewest pieces of `types` (from `pool`) stacking to exactly `level`. */
@@ -207,9 +241,28 @@ export function planSupports(cat: Catalog, pieces: PlacedPiece[], conn: Connecti
   };
   const size = (c: Counts) => Object.values(c).reduce((x, y) => x + y, 0);
 
+  const take = (uses: Counts) => {
+    for (const [c, n] of Object.entries(uses)) {
+      avail[c] -= n;
+      used[c] = (used[c] ?? 0) + n;
+    }
+  };
+
   for (const level of levels) {
     const atLevel = joints.filter((j) => !j.self && j.level === level);
-    for (let i = 0; i < needed[level]; i++) {
+    // spanning supports go first: they hold the most per piece and fit in the fewest places
+    for (const t of spanning.filter((x) => x.supportLevel === level && (avail[x.code] ?? 0) > 0)) {
+      const run = t.jointsHeld! - 1;
+      for (const row of straightRows(cat, byUid, atLevel)) {
+        // neighbouring spans can't share a joint, so each starts one straight past the last
+        for (let i = 0; i + run <= row.straights.length && avail[t.code] > 0; i += run + 1) {
+          const carries = row.straights.slice(i, i + run);
+          for (const j of row.joints.slice(i, i + run + 1)) Object.assign(j, { uses: { [t.code]: 1 }, carries });
+          take({ [t.code]: 1 });
+        }
+      }
+    }
+    for (const joint of atLevel.filter((j) => !j.uses)) {
       const options: Counts[] = [];
       const one = column(single, avail, level);
       if (one) options.push(one);
@@ -228,14 +281,10 @@ export function planSupports(cat: Catalog, pieces: PlacedPiece[], conn: Connecti
         unsupported[level] = (unsupported[level] ?? 0) + 1;
         continue;
       }
-      for (const [c, n] of Object.entries(choice)) {
-        avail[c] -= n;
-        usedJoints[c] = (usedJoints[c] ?? 0) + n;
-      }
-      atLevel[i].uses = choice;
+      take(choice);
+      joint.uses = choice;
     }
   }
-  for (const [c, n] of Object.entries(usedJoints)) used[c] = Math.ceil(n / held(c));
   return { needed, used, unsupported, joints };
 }
 

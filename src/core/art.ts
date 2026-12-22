@@ -424,10 +424,9 @@ export function supportArt(cat: Catalog, joint: SupportJoint, pieces: Map<string
 /** Girders alongside a straight carried by the lift bridge at both ends. */
 export function bridgeArt(cat: Catalog, joints: SupportJoint[], pieces: PlacedPiece[]): Shape[] {
   const tw = cat.params.trackWidth;
-  const ends = new Map<string, number>();
-  for (const j of joints) if (j.uses?.VB) for (const id of j.pieceIds) ends.set(id, (ends.get(id) ?? 0) + 1);
+  const carried = new Set(joints.flatMap((j) => j.carries ?? []));
   return pieces
-    .filter((p) => (ends.get(p.uid) ?? 0) >= 2)
+    .filter((p) => carried.has(p.uid))
     .flatMap((p) => {
       const path = worldSamples(cat, p)[0];
       return [-1, 1].flatMap((s): Shape[] => {

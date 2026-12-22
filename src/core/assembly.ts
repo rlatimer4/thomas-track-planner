@@ -6,7 +6,7 @@ import { planSupports, type SupportJoint } from './validate';
 export interface AssemblyStep {
   piece: PlacedPiece;
   connections: { step: number; end: string; mate: string }[];
-  supports: SupportJoint[];
+  supports: (SupportJoint & { /** Held by a support an earlier joint already asked for (the bridge's other end). */ inPlace?: boolean })[];
 }
 
 /** Grow one connected section at a time, preferring lower track at forks. */
@@ -40,5 +40,13 @@ export function assemblyPlan(cat: Catalog, pieces: PlacedPiece[], owned: Counts)
     const first = Math.min(...joint.pieceIds.map((uid) => placed.get(uid)!));
     steps[first - 1].supports.push(joint);
   }
+  const carried = new Set<string>();
+  for (const step of steps)
+    step.supports = step.supports.map((j) => {
+      if (!j.carries) return j;
+      const inPlace = carried.has(j.carries[0]);
+      carried.add(j.carries[0]);
+      return { ...j, inPlace };
+    });
   return { steps, supports };
 }

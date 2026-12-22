@@ -411,7 +411,7 @@ export function PieceEditor({ initial, editing, onDone }: { initial?: PieceSpec;
                   Used in pairs under a D1 deck, and stackable
                 </label>
                 <NumberField
-                  label="Joints it holds"
+                  label="Joints it holds, along straights"
                   value={spec.jointsHeld ?? 1}
                   onChange={(v) => set({ jointsHeld: v && v > 1 ? v : undefined })}
                 />

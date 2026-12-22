@@ -12,6 +12,12 @@ it('prepares raised joints exactly once, before joining both sides', () => {
   const { steps } = assemblyPlan(cat, track, {});
   expect(steps.map((s) => s.supports.length)).toEqual([2, 1]);
 });
+it('asks for the bridge once, though it holds two joints', () => {
+  const track = placeChain(cat, startPose(0, 0, 0, 2), [step('C'), step('S1'), step('C')]).pieces;
+  const { steps } = assemblyPlan(cat, track, { VB: 1 });
+  const bridge = steps.flatMap((s) => s.supports).filter((j) => j.uses?.VB);
+  expect(bridge.map((j) => j.inPlace)).toEqual([false, true]);
+});
 it('preserves connectivity under randomized position and orientation', () => {
   let seed = 42;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
