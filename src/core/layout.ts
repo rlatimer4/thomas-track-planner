@@ -17,6 +17,7 @@ export interface Layout {
   name: string;
   pieces: PlacedPiece[];
   notes?: string;
+  lockedIds?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -211,6 +212,21 @@ export function layoutBounds(cat: Catalog, pieces: PlacedPiece[]) {
         if (s.y > maxY) maxY = s.y;
       }
   const pad = cat.params.trackWidth / 2;
+  // Track centre lines omit the building, bucket or pier surrounding them.
+  // Use the full physical dimensions, before the collision sampler's inset.
+  for (const piece of pieces) {
+    const body = cat.get(piece.code).body;
+    if (!body) continue;
+    for (const along of [body.along, body.along + body.length]) {
+      for (const side of [body.side, body.side + body.width]) {
+        const { x, y } = applyTransform(piece, { x: along * cat.params.straight, y: side * cat.params.straight });
+        minX = Math.min(minX, x + pad);
+        minY = Math.min(minY, y + pad);
+        maxX = Math.max(maxX, x - pad);
+        maxY = Math.max(maxY, y - pad);
+      }
+    }
+  }
   if (!isFinite(minX)) return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
   return {
     minX: minX - pad,

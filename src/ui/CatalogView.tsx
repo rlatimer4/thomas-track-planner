@@ -170,6 +170,7 @@ export function CatalogView() {
                     {t.custom && <span className="badge custom">custom</span>}
                   </div>
                   <div className="muted small">{t.description}</div>
+                  {t.measurementSource && <div className="small">Source — {t.measurementSource}</div>}
                   {t.isTrack && (
                     <ul className="path-summary small">
                       {describePaths(t).map((d) => (

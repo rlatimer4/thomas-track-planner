@@ -62,12 +62,11 @@ export function Builder() {
   const [focusIssue, setFocusIssue] = useState<Issue | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
-  // keep the stored layout in sync (debounced)
-  useEffect(() => {
-    const t = setTimeout(() => saveLayout({ ...currentLayout, pieces }), 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces]);
+  // Commit finished edits before navigation. Drag previews stay local until release.
+  const commitPieces = (next: PlacedPiece[]) => {
+    setPiecesRaw(next);
+    saveLayout({ ...currentLayout, pieces: next });
+  };
 
   // event handlers are re-created every render, so `pieces` here is always current
   const setPieces = (next: PlacedPiece[] | ((p: PlacedPiece[]) => PlacedPiece[])) => {
@@ -75,13 +74,13 @@ export function Builder() {
     if (value === pieces) return;
     setPast((h) => [...h.slice(-MAX_HISTORY), pieces]);
     setFuture([]);
-    setPiecesRaw(value);
+    commitPieces(value);
   };
 
   const undo = () => {
     if (!past.length) return;
     setFuture((f) => [pieces, ...f]);
-    setPiecesRaw(past[past.length - 1]);
+    commitPieces(past[past.length - 1]);
     setPast((h) => h.slice(0, -1));
     setSel(null);
     setGroup([]);
@@ -90,7 +89,7 @@ export function Builder() {
   const redo = () => {
     if (!future.length) return;
     setPast((h) => [...h, pieces]);
-    setPiecesRaw(future[0]);
+    commitPieces(future[0]);
     setFuture((f) => f.slice(1));
     setSel(null);
     setGroup([]);
@@ -387,7 +386,7 @@ export function Builder() {
     pointers.current.delete(e.pointerId);
     const g = gesture.current;
     if (g?.kind === 'drag' && g.moved) {
-      setPiecesRaw(g.uids.size === 1 ? pieces.map((p) => (g.uids.has(p.uid) ? snap(p) : p)) : snapGroup(pieces, g.uids));
+      commitPieces(g.uids.size === 1 ? pieces.map((p) => (g.uids.has(p.uid) ? snap(p) : p)) : snapGroup(pieces, g.uids));
       setPast((h) => [...h.slice(-MAX_HISTORY), g.before]);
       setFuture([]);
     } else if (g?.kind === 'pan' && Math.hypot(e.clientX - g.startX, e.clientY - g.startY) < 4) {
@@ -433,6 +432,7 @@ export function Builder() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return;
+      if (e.key === ' ' && (e.target as HTMLElement).closest('button, a, summary')) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -474,7 +474,9 @@ export function Builder() {
     update((s) => {
       const rest = s.layouts.filter((l) => l.id !== currentLayout.id);
       const keep = rest.length ? rest : [newLayout('My layout')];
-      return { ...s, layouts: keep, currentLayoutId: keep[0].id };
+      const assembly = { ...s.assembly };
+      delete assembly[currentLayout.id];
+      return { ...s, assembly, layouts: keep, currentLayoutId: keep[0].id };
     });
   };
   const rename = (name: string) => saveLayout({ ...currentLayout, name, pieces });
@@ -556,6 +558,12 @@ export function Builder() {
         </button>
         <button onClick={turnLast} disabled={!lastPlaced} title="Turn the last piece: left/right, or another switch leg (F)">
           Turn
+        </button>
+        <button
+          disabled={!selectedUids.length && !currentLayout.lockedIds?.length}
+          onClick={() => saveLayout({ ...currentLayout, lockedIds: currentLayout.lockedIds?.length ? [] : selectedUids })}
+        >
+          {currentLayout.lockedIds?.length ? 'Unlock section' : 'Lock for Auto design'}
         </button>
         <button onClick={() => rotateSelected(45)} disabled={!selectedUids.length} title="Rotate selected 45° (R)">
           Rotate

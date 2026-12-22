@@ -829,3 +829,142 @@ tr.short td {
     height: 100%;
   }
 }
+
+.guide > svg {
+  width: 100%;
+  max-height: 42vh;
+  background: #f8fafc;
+  border-radius: 12px;
+}
+.guide-controls {
+  padding: 1rem;
+  background: var(--panel);
+  border-radius: 12px;
+}
+.guide-controls h3 {
+  margin-top: 0;
+}
+.guide-controls button {
+  min-height: 44px;
+  margin: 10px 6px 0 0;
+}
+.guide-list li {
+  padding: 8px;
+  break-inside: avoid;
+}
+@media (max-width: 760px) {
+  .tabs {
+    justify-content: flex-start;
+  }
+  .tabs button {
+    flex: 1;
+    min-height: 44px;
+    padding: 3px 5px;
+  }
+}
+@media print {
+  body:has(.guide),
+  body:has(.guide) #root,
+  .app:has(.guide),
+  .main:has(.guide) {
+    display: block;
+    height: auto;
+    overflow: visible;
+    padding: 0;
+    background: white;
+    color: black;
+  }
+  .app:has(.guide) .topbar,
+  .guide-controls {
+    display: none;
+  }
+  .guide .piece {
+    opacity: 1;
+  }
+  .guide-list li::before {
+    content: '☐ ';
+  }
+}
+.collection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+.collection input,
+.collection select,
+.collection button,
+.page input[type='search'] {
+  min-height: 44px;
+  max-width: 100%;
+}
+.options select {
+  max-width: 100%;
+  min-width: 0;
+}
+summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.options label {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.scene {
+  height: clamp(260px, 52vh, 680px);
+  overflow: hidden;
+  border-radius: 12px;
+  margin-top: 12px;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .tabs button {
+    flex-direction: row;
+    justify-content: center;
+    white-space: normal;
+    font-size: 0.8rem;
+    padding: 2px;
+  }
+  .tab-icon {
+    display: none;
+  }
+  .main {
+    padding-bottom: calc(108px + env(safe-area-inset-bottom));
+  }
+  .stepper button,
+  .guide button,
+  .options button,
+  .options select {
+    min-height: 44px;
+  }
+}
+.step-detail {
+  display: inline-block;
+  width: 140px;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.guide-list .step-detail {
+  width: 100px;
+}
+@media print {
+  .guide-list .step-detail svg {
+    height: 60px;
+  }
+}
+.kit-photo {
+  width: 100%;
+  height: 140px;
+  object-fit: contain;
+}
+.kit input[type='file'] {
+  max-width: 100%;
+}

@@ -15,9 +15,15 @@ the design logic has no platform dependencies, so the same code can later ship a
 
 ## Using it
 
+See the [collection-to-layout guide and verification notes](docs/ROADMAP.md) and [measurement record](docs/PHYSICAL_VALIDATION.md).
+
+
 | Tab | What it does |
 | --- | --- |
 | **Build** | Tap a piece in the palette to add it. New pieces attach to the selected (orange) open end, and the next end is selected automatically, so you can keep tapping. **Turn** (or `F`) re-attaches the last piece the other way: a curve turns left instead of right, a ramp goes down instead of up, a switch is entered by a different leg. Tap a green end to build from it. Drag a piece to move it; it snaps when an end comes near another. To work on several pieces, Shift+drag a box around them (or turn on **Select** and drag), Shift+click to add or remove one, or `Ctrl+A` for all; then drag, rotate, raise or remove them together. `R` rotates, `Del` removes, `Ctrl+Z`/`Ctrl+Shift+Z` undo and redo. |
+| **Build Along** | Follow numbered steps, check supports, resume where you stopped, or print a plan. |
+| **3D** | Inspect the layout from above or at ground level, animate assembly and run trains. |
+| **Gallery** | Open saved layouts and starter plans, or download a copy for sharing. |
 | **Auto design** | Choose a shape (any, loops only, figure-8), the features you want (sidings, station, hills), whether to use all your pieces and, optionally, the space you have. It generates and ranks layouts. Hover the score to see how it was worked out. **Open in builder** to edit one. |
 | **My track** | Set how many of each kit you own, or adjust loose pieces with + / − (negative numbers record lost pieces). You can also define your own kits. |
 | **Catalog** | Every piece with its ends and paths. Add, edit, copy and share custom pieces and kits. See [Adding new track pieces](docs/ADDING_PIECES.md). |
@@ -177,10 +183,13 @@ engines can meet, supports for raised track, and only pieces you own, in the spa
 ## Development
 
 ```bash
-npm install
+npm ci
 npm run dev          # browser at http://localhost:1420
 npm test             # unit tests (core logic)
-npm run build        # production web build in dist/
+npm run build        # production web build and offline assets in dist/
+npm run benchmark    # fixed-inventory generation checks
+npx playwright install chromium
+npm run test:e2e     # production Chromium checks on desktop and phone
 ```
 
 Desktop app (needs Rust; on Linux also `libwebkit2gtk-4.1-dev`, see the [Tauri prerequisites](https://tauri.app/start/prerequisites/)):

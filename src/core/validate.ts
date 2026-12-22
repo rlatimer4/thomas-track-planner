@@ -37,6 +37,7 @@ export interface SupportPlan {
 }
 
 export interface SupportJoint {
+  pieceIds: string[];
   x: number;
   y: number;
   level: number;
@@ -55,6 +56,10 @@ export interface ValidationResult {
 }
 
 export const RULES: Record<string, { title: string; why: string }> = {
+  'joint-play': {
+    title: 'Accumulated joint play',
+    why: 'Several joints need slack. Total gaps and turns are conservative sums, since offsets may cancel.',
+  },
   overlap: { title: 'Overlapping track', why: 'Two pieces occupy the same space at the same height.' },
   headroom: {
     title: 'Not enough headroom',
@@ -134,14 +139,15 @@ export function planSupports(cat: Catalog, pieces: PlacedPiece[], conn: Connecti
       const t = cat.get(byUid.get(uid)!.code);
       return !!t.selfSupporting || !!t.supportedPorts?.includes(portId);
     };
+    const pieceIds = mate ? [port.uid, mate.uid] : [port.uid];
     const selfSupported = holds(port.uid, port.port) || holds(mate?.uid, mate?.port);
     if (selfSupported) {
       // only joints track actually uses (not the bucket's unused top)
-      if (mate) joints.push({ x: port.x, y: port.y, level, self: true });
+      if (mate) joints.push({ pieceIds, x: port.x, y: port.y, level, self: true });
       continue;
     }
     needed[level] = (needed[level] ?? 0) + 1;
-    joints.push({ x: port.x, y: port.y, level });
+    joints.push({ pieceIds, x: port.x, y: port.y, level });
   }
   // supports that hold several joints (the bridge holds both ends of a straight) count once per joint
   const held = (code: string) => (cat.has(code) ? (cat.get(code).jointsHeld ?? 1) : 1);
@@ -245,10 +251,57 @@ export interface ValidateOptions {
   quick?: boolean;
 }
 
+/** Count each joint once. Keep unrelated sections separate. */
+function jointPlay(conn: Connectivity, cat: Catalog): Issue[] {
+  const ports = new Map(conn.ports.map((p) => [portKey(p), p]));
+  const groups = new Map<string, typeof conn.ports>();
+  for (const p of conn.ports) {
+    if (!groups.has(p.uid)) groups.set(p.uid, []);
+    groups.get(p.uid)!.push(p);
+  }
+  const issues: Issue[] = [];
+  const seen = new Set<string>();
+  for (const uid of groups.keys()) {
+    if (seen.has(uid)) continue;
+    const stack = [uid];
+    const affected = new Set<string>();
+    let gap = 0,
+      turn = 0;
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const p of groups.get(id)!) {
+        const mate = conn.links.get(portKey(p));
+        if (!mate || seen.has(mate.uid)) continue;
+        stack.push(mate.uid);
+        const q = ports.get(portKey(mate))!;
+        const d = dist(p, q);
+        const a = Math.abs(angleDiff(p.dir, q.dir + 180));
+        if (d + a < 1e-6) continue;
+        gap += d;
+        turn += a;
+        affected.add(id);
+        affected.add(q.uid);
+      }
+    }
+    if (gap > cat.params.joinTolerance + 1e-6 || turn > cat.params.angleTolerance + 1e-6)
+      issues.push(
+        issue(
+          'joint-play',
+          'warning',
+          `Joint adjustments total ${gap.toFixed(1)} mm and ${turn.toFixed(1)}°. Test the fit before adding supports.`,
+          [...affected],
+        ),
+      );
+  }
+  return issues;
+}
+
 export function validateLayout(cat: Catalog, pieces: PlacedPiece[], opts: ValidateOptions = {}): ValidationResult {
   const params = cat.params;
   const conn = computeConnectivity(cat, pieces);
-  const issues: Issue[] = [];
+  const issues: Issue[] = opts.quick ? [] : jointPlay(conn, cat);
   const byUid = new Map(pieces.map((p) => [p.uid, p]));
 
   // ---- open ends, height steps, misalignment
@@ -287,21 +340,24 @@ export function validateLayout(cat: Catalog, pieces: PlacedPiece[], opts: Valida
   const cell = reach;
   const minGap = params.trackWidth * 0.85;
   type Pt = { uid: string; x: number; y: number; z: number; body: boolean };
-  const grid = new Map<string, Pt[]>();
-  const all = pieces.map((p) => ({
-    p,
-    samples: [
-      ...worldSamples(cat, p)
-        .flat()
-        .map((q) => ({ ...q, body: false })),
-      ...worldBlockers(cat, p).map((q) => ({ ...q, body: true })),
-    ],
-  }));
-  for (const { p, samples } of all)
-    for (const q of samples) {
-      const k = `${Math.floor(q.x / cell)},${Math.floor(q.y / cell)}`;
-      (grid.get(k) ?? grid.set(k, []).get(k)!).push({ uid: p.uid, ...q });
-    }
+  const grid = new Map<number, Map<number, Pt[]>>();
+  const all = pieces.map((p) => {
+    const samples: Pt[] = [];
+    const add = (q: Vec & { z: number }, body: boolean) => {
+      const point = { uid: p.uid, x: q.x, y: q.y, z: q.z, body };
+      samples.push(point);
+      const x = Math.floor(q.x / cell),
+        y = Math.floor(q.y / cell);
+      let column = grid.get(x);
+      if (!column) grid.set(x, (column = new Map()));
+      let bucket = column.get(y);
+      if (!bucket) column.set(y, (bucket = []));
+      bucket.push(point);
+    };
+    for (const path of worldSamples(cat, p)) for (const q of path) add(q, false);
+    for (const q of worldBlockers(cat, p)) add(q, true);
+    return { p, samples };
+  });
   // joints between each pair of linked pieces, and pieces within two joints of each other
   const joints = new Map<string, Vec[]>();
   const nbrs = new Map<string, Set<string>>();
@@ -327,17 +383,22 @@ export function validateLayout(cat: Catalog, pieces: PlacedPiece[], opts: Valida
     for (const s0 of samples) {
       const cx = Math.floor(s0.x / cell);
       const cy = Math.floor(s0.y / cell);
-      for (let dx = -1; dx <= 1; dx++)
-        for (let dy = -1; dy <= 1; dy++)
-          for (const o of grid.get(`${cx + dx},${cy + dy}`) ?? []) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const column = grid.get(cx + dx);
+        if (!column) continue;
+        for (let dy = -1; dy <= 1; dy++) {
+          const bucket = column.get(cy + dy);
+          if (!bucket) continue;
+          for (const o of bucket) {
             if (o.uid <= p.uid) continue;
+            const distanceSquared = (o.x - s0.x) ** 2 + (o.y - s0.y) ** 2;
+            if (distanceSquared >= reach * reach) continue;
+            const dz = Math.abs(o.z - s0.z);
+            if (dz >= headroom - 1e-6 && !(s0.body || o.body)) continue;
             const key = `${p.uid}|${o.uid}`;
             const prev = found.get(key);
             if (prev?.rule === 'overlap') continue;
-            const d = dist(o, s0);
-            if (d >= reach) continue;
-            const dz = Math.abs(o.z - s0.z);
-            if (dz >= headroom - 1e-6 && !(s0.body || o.body)) continue;
+            const d = Math.sqrt(distanceSquared);
             if (nearJoint(key, s0, o)) continue;
             let rule: 'overlap' | 'headroom' | 'too-close' | undefined;
             if (dz < 1 - 1e-6 && d < minGap) rule = 'overlap';
@@ -348,6 +409,8 @@ export function validateLayout(cat: Catalog, pieces: PlacedPiece[], opts: Valida
             else rule = 'too-close';
             if (!prev || rank[rule] > rank[prev.rule]) found.set(key, { rule, at: s0, dz, d });
           }
+        }
+      }
     }
   }
   for (const [key, f] of found) {
